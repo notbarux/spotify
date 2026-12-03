@@ -928,7 +928,6 @@ export default function App() {
               </div>
               <div className="heading-art">
                 <Headphones size={38} strokeWidth={1.2} />
-                <span>CURATED BY YOU</span>
               </div>
             </section>
 
@@ -1022,6 +1021,7 @@ export default function App() {
                   <span className="count-pill">{sourceIds.length} selezionate</span>
                 </div>
                 <div className="panel-top-actions">
+                  <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
                   <button
                     className="primary-button"
                     disabled={!sourceIds.length || loadingAccount}
@@ -1055,16 +1055,6 @@ export default function App() {
                         </button>
                       ))}
                     </div>
-                    <div className="panel-footer">
-                      <span>{ownedPlaylists.length} playlist disponibili</span>
-                      <button
-                        className="primary-button"
-                        disabled={!sourceIds.length}
-                        onClick={() => setStep(2)}
-                      >
-                        Scegli gli artisti <ArrowRight size={16} />
-                      </button>
-                    </div>
                   </>
                 )}
               </section>
@@ -1081,6 +1071,7 @@ export default function App() {
                   <span className="count-pill">{artistIds.length} selezionati</span>
                 </div>
                 <div className="panel-top-actions">
+                  <button className="secondary-button" onClick={() => setStep(1)}>Indietro</button>
                   <button
                     className="primary-button"
                     disabled={!artistIds.length || loadingArtists}
@@ -1134,16 +1125,6 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="panel-footer">
-                      <button className="secondary-button" onClick={() => setStep(1)}>Indietro</button>
-                      <button
-                        className="primary-button"
-                        disabled={!artistIds.length}
-                        onClick={openAssignments}
-                      >
-                        Configura abbinamenti <ArrowRight size={16} />
-                      </button>
-                    </div>
                   </>
                 )}
               </section>
@@ -1160,6 +1141,15 @@ export default function App() {
                   <span className="count-pill">{assignments.length} abbinamenti</span>
                 </div>
                 <div className="panel-top-actions">
+                  <button
+                    className="secondary-button"
+                    onClick={() => {
+                      setBulkPreview(null);
+                      setStep(2);
+                    }}
+                  >
+                    Indietro
+                  </button>
                   <div className="bulk-actions">
                     <button
                       className="primary-button"
@@ -1331,41 +1321,6 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="panel-footer bulk-panel-footer">
-                  <button
-                    className="secondary-button"
-                    onClick={() => {
-                      setBulkPreview(null);
-                      setStep(2);
-                    }}
-                  >
-                    Indietro
-                  </button>
-                  <div className="bulk-actions">
-                    <button
-                      className="primary-button"
-                      disabled={!assignmentsReady || loadingArtists || adding}
-                      onClick={createBulkPreview}
-                    >
-                      {loadingArtists ? <LoaderCircle className="spin" size={16} /> : "Genera tutte le anteprime"}
-                    </button>
-                    {bulkPreview && (
-                      <button
-                        className="primary-button spotify-button"
-                        disabled={
-                          adding ||
-                          bulkPreview.targets.every(
-                            (target) => target.added || target.tracks.length === 0
-                          )
-                        }
-                        onClick={addBulkTracks}
-                      >
-                        {adding ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
-                        Aggiungi tutto
-                      </button>
-                    )}
-                  </div>
-                </div>
               </section>
             )}
 

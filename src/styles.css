@@ -685,3 +685,20 @@ input, select, textarea { color-scheme: dark; }
 ::-webkit-scrollbar-track { background: #0b100d; }
 ::-webkit-scrollbar-thumb { background: #344139; border: 2px solid #0b100d; border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: #4a5b4e; }
+
+
+.list-count {
+  color: #a0aca4;
+  font: 10px var(--mono);
+  letter-spacing: .35px;
+}
+.panel-top-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+@media (max-width: 480px) {
+  .panel-top-actions { flex-wrap: wrap; }
+  .list-count { font-size: 9px; }
+}
