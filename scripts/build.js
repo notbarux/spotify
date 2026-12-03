@@ -1,0 +1,119 @@
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { build as viteBuild } from "vite";
+
+const root = process.cwd();
+const packagePath = path.join(root, "package.json");
+const lockPath = path.join(root, "package-lock.json");
+const docsPath = path.join(root, "docs");
+const cnamePath = path.join(docsPath, "CNAME");
+
+function git(args, options = {}) {
+  return execFileSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    stdio: options.silent ? ["ignore", "pipe", "pipe"] : "inherit",
+  });
+}
+
+async function readOptional(filePath) {
+  try {
+    return await readFile(filePath, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function incrementPatch(version) {
+  const match = /^(\\d+)\\.(\\d+)\\.(\\d+)$/.exec(version);
+  if (!match) {
+    throw new Error(
+      `Versione "${version}" non valida: è richiesto il formato MAJOR.MINOR.PATCH senza prerelease.`
+    );
+  }
+  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
+}
+
+async function main() {
+  const branch = git(["branch", "--show-current"], { silent: true }).trim();
+  if (branch !== "main") {
+    throw new Error('La build con commit automatico può essere eseguita solo sul branch "main".');
+  }
+
+  const status = git(["status", "--porcelain", "--untracked-files=all"], {
+    silent: true,
+  }).trim();
+  if (status) {
+    throw new Error(
+      "Working tree non pulito. Fai commit o stash delle modifiche prima di eseguire npm run build."
+    );
+  }
+
+  git(["remote", "get-url", "origin"], { silent: true });
+
+  const originalPackageText = await readFile(packagePath, "utf8");
+  const packageJson = JSON.parse(originalPackageText);
+  const oldVersion = packageJson.version;
+  const newVersion = incrementPatch(oldVersion);
+
+  const originalLockText = await readOptional(lockPath);
+  const cnameContents = await readOptional(cnamePath);
+
+  packageJson.version = newVersion;
+  await writeFile(packagePath, `${JSON.stringify(packageJson, null, 2)}\\n`);
+
+  if (originalLockText !== null) {
+    const lockJson = JSON.parse(originalLockText);
+    lockJson.version = newVersion;
+    if (lockJson.packages?.[""]) {
+      lockJson.packages[""].version = newVersion;
+    }
+    await writeFile(lockPath, `${JSON.stringify(lockJson, null, 2)}\\n`);
+  }
+
+  try {
+    console.log(`\\nBuilding spotify-tools v${newVersion}…\\n`);
+    await viteBuild();
+
+    // Vite empties docs/ before writing the new build. Keep a local CNAME
+    // file intact, but .gitignore prevents it from being committed.
+    if (cnameContents !== null) {
+      await mkdir(docsPath, { recursive: true });
+      await writeFile(cnamePath, cnameContents);
+    }
+  } catch (error) {
+    await writeFile(packagePath, originalPackageText);
+    if (originalLockText !== null) {
+      await writeFile(lockPath, originalLockText);
+    }
+    if (cnameContents !== null) {
+      await mkdir(docsPath, { recursive: true });
+      await writeFile(cnamePath, cnameContents);
+    }
+    throw error;
+  }
+
+  const stagePaths = ["package.json", "docs/"];
+  if (originalLockText !== null) stagePaths.splice(1, 0, "package-lock.json");
+  git(["add", "--", ...stagePaths]);
+
+  const staged = git(["diff", "--cached", "--name-only"], { silent: true })
+    .split(/\\r?\\n/)
+    .filter(Boolean);
+  if (staged.includes("docs/CNAME")) {
+    throw new Error("docs/CNAME è stato incluso per errore nel commit: push annullato.");
+  }
+
+  const commitMessage = `chore: new build for v${newVersion}`;
+  git(["commit", "-m", commitMessage]);
+  git(["push", "origin", "main"]);
+
+  console.log(`\\nBuild v${newVersion} completata e pushata su origin/main.`);
+}
+
+main().catch((error) => {
+  console.error(`\\nBuild non completata: ${error.message}`);
+  process.exitCode = 1;
+});
