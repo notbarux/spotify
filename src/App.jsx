@@ -180,8 +180,9 @@ export default function App() {
   const [artists, setArtists] = useState([]);
   const [artistIds, setArtistIds] = useState([]);
   const [artistSearch, setArtistSearch] = useState("");
+  const [assignments, setAssignments] = useState([]);
   const [step, setStep] = useState(1);
-  const [preview, setPreview] = useState(null);
+  const [bulkPreview, setBulkPreview] = useState(null);
   const [loadingAccount, setLoadingAccount] = useState(false);
   const [loadingArtists, setLoadingArtists] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -212,6 +213,22 @@ export default function App() {
     () => ownedPlaylists.filter((playlist) => sourceIds.includes(playlist.id)),
     [ownedPlaylists, sourceIds]
   );
+  const sortedOwnedPlaylists = useMemo(
+    () =>
+      [...ownedPlaylists].sort((a, b) => {
+        const selectedOrder =
+          Number(sourceIds.includes(b.id)) - Number(sourceIds.includes(a.id));
+        return selectedOrder || a.name.localeCompare(b.name, "it", { sensitivity: "base" });
+      }),
+    [ownedPlaylists, sourceIds]
+  );
+  const alphabeticalOwnedPlaylists = useMemo(
+    () =>
+      [...ownedPlaylists].sort((a, b) =>
+        a.name.localeCompare(b.name, "it", { sensitivity: "base" })
+      ),
+    [ownedPlaylists]
+  );
   const selectedArtists = useMemo(
     () => artists.filter((artist) => artistIds.includes(artist.id)),
     [artists, artistIds]
@@ -223,6 +240,27 @@ export default function App() {
       ),
     [artists, artistSearch]
   );
+
+  const duplicateAssignmentIds = useMemo(() => {
+    const seen = new Set();
+    const duplicates = new Set();
+    assignments.forEach((assignment) => {
+      if (!assignment.artistId || !assignment.targetId) return;
+      const key = assignment.artistId + "::" + assignment.targetId;
+      if (seen.has(key)) duplicates.add(assignment.id);
+      else seen.add(key);
+    });
+    return duplicates;
+  }, [assignments]);
+
+  const assignmentsReady =
+    assignments.length > 0 &&
+    assignments.every(
+      (assignment) =>
+        artists.some((artist) => artist.id === assignment.artistId) &&
+        ownedPlaylists.some((playlist) => playlist.id === assignment.targetId)
+    ) &&
+    duplicateAssignmentIds.size === 0;
 
   const loadAccount = useCallback(async (spotifyApi) => {
     setLoadingAccount(true);
@@ -271,7 +309,7 @@ export default function App() {
     if (!api || !user?.id || sourceIds.length === 0) {
       setArtists([]);
       setArtistIds([]);
-      setPreview(null);
+      setBulkPreview(null);
       return;
     }
 
@@ -316,7 +354,8 @@ export default function App() {
         ? current.filter((value) => value !== id)
         : [...current, id]
     );
-    setPreview(null);
+    setBulkPreview(null);
+    setAssignments([]);
   }
 
   function toggleArtist(id) {
@@ -325,67 +364,174 @@ export default function App() {
         ? current.filter((value) => value !== id)
         : [...current, id]
     );
-    setPreview(null);
+    setBulkPreview(null);
   }
 
   function toggleAllArtists() {
     setArtistIds((current) =>
       current.length === artists.length ? [] : artists.map((artist) => artist.id)
     );
-    setPreview(null);
+    setBulkPreview(null);
   }
 
-  async function createPreview() {
-    if (!api || !sourceIds.length || !artistIds.length || !targetId) return;
+  function openAssignments() {
+    const defaultTargetId =
+      ownedPlaylists.some((playlist) => playlist.id === targetId)
+        ? targetId
+        : alphabeticalOwnedPlaylists[0]?.id || "";
+    const nextAssignments = selectedArtists.map((artist, index) => ({
+      id: artist.id + "-" + index,
+      artistId: artist.id,
+      targetId: defaultTargetId,
+    }));
+    setAssignments(nextAssignments);
+    setBulkPreview(null);
+    setStep(3);
+  }
+
+  function addAssignment() {
+    setAssignments((current) => [
+      ...current,
+      {
+        id: "assignment-" + Date.now() + "-" + current.length,
+        artistId: "",
+        targetId: targetId || alphabeticalOwnedPlaylists[0]?.id || "",
+      },
+    ]);
+    setBulkPreview(null);
+  }
+
+  function updateAssignment(assignmentId, field, value) {
+    setAssignments((current) =>
+      current.map((assignment) =>
+        assignment.id === assignmentId
+          ? { ...assignment, [field]: value }
+          : assignment
+      )
+    );
+    setBulkPreview(null);
+  }
+
+  function removeAssignment(assignmentId) {
+    setAssignments((current) =>
+      current.filter((assignment) => assignment.id !== assignmentId)
+    );
+    setBulkPreview(null);
+  }
+
+  async function createBulkPreview() {
+    if (!api || !sourceIds.length || !assignmentsReady || loadingArtists) return;
 
     setLoadingArtists(true);
     setError("");
-    try {
-      const [sourcePages, targetItems] = await Promise.all([
-        Promise.all(sourceIds.map((id) => api.getPlaylistItems(id))),
-        api.getPlaylistItems(targetId),
-      ]);
-      const selectedArtistIds = new Set(artistIds);
-      const targetUris = new Set(
-        targetItems
-          .map(getTrackFromPlaylistItem)
-          .filter(Boolean)
-          .map((track) => track.uri)
-      );
-      const seen = new Set(targetUris);
-      const alreadyInTargetUris = new Set();
-      const tracks = [];
-      let skippedItems = 0;
+    setBulkPreview(null);
 
+    try {
+      const preparedAssignments = assignments.map((assignment) => {
+        const artist = artists.find((item) => item.id === assignment.artistId);
+        const target = ownedPlaylists.find((item) => item.id === assignment.targetId);
+        if (!artist || !target) {
+          throw new Error("Completa tutti gli abbinamenti artista e playlist.");
+        }
+        return { ...assignment, artist, target };
+      });
+
+      const uniqueTargetIds = [...new Set(preparedAssignments.map((item) => item.targetId))];
+      const [sourcePages, targetPages] = await Promise.all([
+        Promise.all(sourceIds.map((id) => api.getPlaylistItems(id))),
+        Promise.all(uniqueTargetIds.map((id) => api.getPlaylistItems(id))),
+      ]);
+
+      const sourceTracksByUri = new Map();
+      let skippedItems = 0;
       sourcePages.flat().forEach((playlistItem) => {
         const track = getTrackFromPlaylistItem(playlistItem);
         if (!track) {
           skippedItems += 1;
           return;
         }
-
-        const matchesArtist = (track.artists || []).some((artist) =>
-          selectedArtistIds.has(artist.id)
-        );
-        if (!matchesArtist) return;
-
-        if (seen.has(track.uri)) {
-          if (targetUris.has(track.uri)) alreadyInTargetUris.add(track.uri);
-          return;
+        if (!sourceTracksByUri.has(track.uri)) {
+          sourceTracksByUri.set(track.uri, track);
         }
+      });
+      const sourceTracks = [...sourceTracksByUri.values()];
 
-        seen.add(track.uri);
-        tracks.push(track);
+      const targetItemsById = new Map();
+      uniqueTargetIds.forEach((id, index) => {
+        targetItemsById.set(id, targetPages[index] || []);
       });
 
-      const target = ownedPlaylists.find((playlist) => playlist.id === targetId);
-      setPreview({
-        tracks,
-        target,
+      const existingUrisByTarget = new Map();
+      const reservedUrisByTarget = new Map();
+      uniqueTargetIds.forEach((id) => {
+        const existingUris = new Set(
+          (targetItemsById.get(id) || [])
+            .map(getTrackFromPlaylistItem)
+            .filter(Boolean)
+            .map((track) => track.uri)
+        );
+        existingUrisByTarget.set(id, existingUris);
+        reservedUrisByTarget.set(id, new Set(existingUris));
+      });
+
+      const assignmentPreviews = preparedAssignments.map((assignment) => {
+        const existingUris = existingUrisByTarget.get(assignment.targetId);
+        const reservedUris = reservedUrisByTarget.get(assignment.targetId);
+        const tracks = [];
+        let alreadyInTarget = 0;
+        let coveredByAnotherAssignment = 0;
+
+        sourceTracks.forEach((track) => {
+          const matchesArtist = (track.artists || []).some(
+            (artist) => artist.id === assignment.artistId
+          );
+          if (!matchesArtist) return;
+
+          if (reservedUris.has(track.uri)) {
+            if (existingUris.has(track.uri)) alreadyInTarget += 1;
+            else coveredByAnotherAssignment += 1;
+            return;
+          }
+
+          reservedUris.add(track.uri);
+          tracks.push(track);
+        });
+
+        return {
+          id: assignment.id,
+          artist: assignment.artist,
+          target: assignment.target,
+          artistId: assignment.artistId,
+          targetId: assignment.targetId,
+          tracks,
+          alreadyInTarget,
+          coveredByAnotherAssignment,
+        };
+      });
+
+      const tracksByTarget = new Map();
+      assignmentPreviews.forEach((assignment) => {
+        if (!tracksByTarget.has(assignment.targetId)) {
+          tracksByTarget.set(assignment.targetId, new Map());
+        }
+        const targetTracks = tracksByTarget.get(assignment.targetId);
+        assignment.tracks.forEach((track) => {
+          if (!targetTracks.has(track.uri)) targetTracks.set(track.uri, track);
+        });
+      });
+
+      const targetPreviews = uniqueTargetIds.map((id) => ({
+        targetId: id,
+        target: ownedPlaylists.find((playlist) => playlist.id === id),
+        tracks: [...(tracksByTarget.get(id)?.values() || [])],
+        added: false,
+      }));
+
+      setBulkPreview({
+        assignments: assignmentPreviews,
+        targets: targetPreviews,
         skippedItems,
-        alreadyInTarget: alreadyInTargetUris.size,
       });
-      setStep(3);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -393,27 +539,69 @@ export default function App() {
     }
   }
 
-  async function addTracks() {
-    if (!api || !preview?.tracks.length || adding) return;
+  async function addBulkTracks() {
+    if (!api || !bulkPreview || adding) return;
+
     setAdding(true);
     setError("");
+    let addedTrackCount = 0;
+    let completedPlaylistCount = 0;
+
     try {
-      await api.addItemsToPlaylist(
-        targetId,
-        preview.tracks.map((track) => track.uri)
-      );
+      for (const targetPreview of bulkPreview.targets) {
+        if (targetPreview.added || targetPreview.tracks.length === 0) continue;
+
+        // Re-read the destination before writing so retries remain duplicate-safe,
+        // including when a previous attempt stopped partway through a 100-track batch.
+        const currentItems = await api.getPlaylistItems(targetPreview.targetId);
+        const existingUris = new Set(
+          currentItems
+            .map(getTrackFromPlaylistItem)
+            .filter(Boolean)
+            .map((track) => track.uri)
+        );
+        const newUris = targetPreview.tracks
+          .filter((track) => !existingUris.has(track.uri))
+          .map((track) => track.uri);
+
+        if (newUris.length) {
+          await api.addItemsToPlaylist(targetPreview.targetId, newUris);
+        }
+
+        addedTrackCount += newUris.length;
+        completedPlaylistCount += 1;
+        setBulkPreview((current) =>
+          current
+            ? {
+                ...current,
+                targets: current.targets.map((target) =>
+                  target.targetId === targetPreview.targetId
+                    ? { ...target, added: true }
+                    : target
+                ),
+              }
+            : current
+        );
+      }
+
       setNotice(
-        `${preview.tracks.length} brani aggiunti a “${preview.target?.name}”.`
+        addedTrackCount > 0
+          ? addedTrackCount + " brani aggiunti in " + completedPlaylistCount + " playlist."
+          : "Le playlist erano già aggiornate: nessun nuovo brano da aggiungere."
       );
       setSourceIds([]);
       setArtistIds([]);
       setArtists([]);
-      setPreview(null);
+      setAssignments([]);
+      setBulkPreview(null);
       setStep(1);
       const updatedPlaylists = await api.getPlaylists();
       setPlaylists(updatedPlaylists);
     } catch (requestError) {
-      setError(requestError.message);
+      setError(
+        "Operazione interrotta: le playlist già completate sono state mantenute. Puoi riprovare senza creare doppioni. " +
+          requestError.message
+      );
     } finally {
       setAdding(false);
     }
@@ -427,7 +615,7 @@ export default function App() {
     setSourceIds([]);
     setArtistIds([]);
     setArtists([]);
-    setPreview(null);
+    setBulkPreview(null);
     setStep(1);
     setNotice("");
     setError("");
@@ -537,7 +725,7 @@ export default function App() {
                     onClick={() => {
                       if (index === 0) setStep(1);
                       if (index === 1 && sourceIds.length) setStep(2);
-                      if (index === 2 && preview) setStep(3);
+                      if (index === 2 && assignments.length) setStep(3);
                     }}
                   >
                     <span>{step > index + 1 ? <Check size={14} /> : number}</span>
@@ -580,7 +768,7 @@ export default function App() {
                 ) : (
                   <>
                     <div className="playlist-grid">
-                      {ownedPlaylists.map((playlist) => (
+                      {sortedOwnedPlaylists.map((playlist) => (
                         <button
                           key={playlist.id}
                           className={`playlist-card ${sourceIds.includes(playlist.id) ? "selected" : ""}`}
@@ -672,9 +860,9 @@ export default function App() {
                       <button
                         className="primary-button"
                         disabled={!artistIds.length}
-                        onClick={() => setStep(3)}
+                        onClick={openAssignments}
                       >
-                        Scegli destinazione <ArrowRight size={16} />
+                        Configura abbinamenti <ArrowRight size={16} />
                       </button>
                     </div>
                   </>
@@ -687,9 +875,10 @@ export default function App() {
                 <div className="panel-heading">
                   <div>
                     <span className="section-kicker">PASSAGGIO 03</span>
-                    <h2>Completa la raccolta</h2>
-                    <p>Scegli la playlist di destinazione e controlla i brani prima di aggiungerli.</p>
+                    <h2>Abbina artisti e playlist</h2>
+                    <p>Crea un abbinamento per ogni artista e playlist di destinazione. Puoi gestirne anche 10 o 20 insieme.</p>
                   </div>
+                  <span className="count-pill">{assignments.length} abbinamenti</span>
                 </div>
 
                 <div className="selection-summary">
@@ -700,109 +889,177 @@ export default function App() {
                   </div>
                   <ArrowDown size={18} className="summary-arrow" />
                   <div className="summary-block">
-                    <span>ARTISTI SELEZIONATI</span>
-                    <strong>{artistIds.length}</strong>
-                    <small>
-                      {selectedArtists.slice(0, 5).map((artist) => artist.name).join(" · ")}
-                      {selectedArtists.length > 5 ? " …" : ""}
-                    </small>
+                    <span>ARTISTI DISPONIBILI</span>
+                    <strong>{artists.length}</strong>
+                    <small>{artistIds.length} selezionati nel passaggio precedente</small>
                   </div>
                 </div>
 
-                <label className="field-label" htmlFor="target-playlist">PLAYLIST TARGET</label>
-                <div className="target-select-wrap">
-                  <select
-                    id="target-playlist"
-                    value={targetId}
-                    onChange={(event) => {
-                      setTargetId(event.target.value);
-                      setPreview(null);
-                    }}
-                  >
-                    <option value="">Seleziona una playlist di tua proprietà</option>
-                    {ownedPlaylists.map((playlist) => (
-                      <option key={playlist.id} value={playlist.id}>{playlist.name}</option>
-                    ))}
-                  </select>
-                  <ChevronDown size={17} />
-                </div>
-                <div className="target-note">
-                  <ShieldCheck size={15} />
-                  La destinazione è limitata alle playlist di tua proprietà.
+                <div className="bulk-toolbar">
+                  <div>
+                    <strong>Abbinamenti</strong>
+                    <p>La stessa traccia verrà inserita una sola volta nella stessa playlist, anche se corrisponde a più artisti.</p>
+                  </div>
+                  <button className="secondary-button" onClick={addAssignment}>
+                    <Plus size={15} /> Aggiungi abbinamento
+                  </button>
                 </div>
 
-                {preview && (
-                  <div className="preview-box">
-                    <div className="preview-header">
-                      <div>
-                        <span className="section-kicker">ANTEPRIMA</span>
-                        <h3>{preview.tracks.length} brani da aggiungere</h3>
-                      </div>
-                      <button className="text-button" onClick={() => setPreview(null)}>
-                        Aggiorna anteprima
-                      </button>
-                    </div>
-                    {preview.tracks.length ? (
-                      <div className="track-list">
-                        {preview.tracks.slice(0, 6).map((track) => (
-                          <div className="track-row" key={track.id}>
-                            <Cover images={track.album?.images} label={track.name} small />
-                            <div>
-                              <strong>{track.name}</strong>
-                              <span>{track.artists?.map((artist) => artist.name).join(", ")}</span>
+                <div className="assignment-list">
+                  {assignments.map((assignment, index) => {
+                    const assignmentPreview = bulkPreview?.assignments.find(
+                      (item) => item.id === assignment.id
+                    );
+                    const isDuplicate = duplicateAssignmentIds.has(assignment.id);
+                    return (
+                      <article
+                        className={"assignment-row" + (isDuplicate ? " assignment-row-invalid" : "")}
+                        key={assignment.id}
+                      >
+                        <div className="assignment-index">{String(index + 1).padStart(2, "0")}</div>
+                        <div className="assignment-fields">
+                          <div>
+                            <label className="field-label" htmlFor={"artist-" + assignment.id}>ARTISTA</label>
+                            <div className="target-select-wrap">
+                              <select
+                                id={"artist-" + assignment.id}
+                                value={assignment.artistId}
+                                onChange={(event) =>
+                                  updateAssignment(assignment.id, "artistId", event.target.value)
+                                }
+                              >
+                                <option value="">Seleziona un artista</option>
+                                {artists.map((artist) => (
+                                  <option key={artist.id} value={artist.id}>{artist.name}</option>
+                                ))}
+                              </select>
+                              <ChevronDown size={17} />
                             </div>
                           </div>
-                        ))}
-                        {preview.tracks.length > 6 && (
-                          <p className="more-tracks">e altri {preview.tracks.length - 6} brani…</p>
+                          <div>
+                            <label className="field-label" htmlFor={"playlist-" + assignment.id}>PLAYLIST DESTINAZIONE</label>
+                            <div className="target-select-wrap">
+                              <select
+                                id={"playlist-" + assignment.id}
+                                value={assignment.targetId}
+                                onChange={(event) =>
+                                  updateAssignment(assignment.id, "targetId", event.target.value)
+                                }
+                              >
+                                <option value="">Seleziona una playlist</option>
+                                {alphabeticalOwnedPlaylists.map((playlist) => (
+                                  <option key={playlist.id} value={playlist.id}>{playlist.name}</option>
+                                ))}
+                              </select>
+                              <ChevronDown size={17} />
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          className="assignment-remove"
+                          type="button"
+                          title="Rimuovi abbinamento"
+                          aria-label={"Rimuovi abbinamento " + (index + 1)}
+                          onClick={() => removeAssignment(assignment.id)}
+                        >
+                          <X size={16} />
+                        </button>
+
+                        {isDuplicate && (
+                          <p className="assignment-warning">
+                            Questo abbinamento artista/playlist è già presente.
+                          </p>
                         )}
+                        {assignmentPreview && (
+                          <div className="assignment-preview">
+                            <div>
+                              <strong>{assignmentPreview.tracks.length} brani nuovi</strong>
+                              <span>
+                                {assignmentPreview.alreadyInTarget} già presenti
+                                {assignmentPreview.coveredByAnotherAssignment > 0
+                                  ? " · " + assignmentPreview.coveredByAnotherAssignment + " già coperti da un altro abbinamento"
+                                  : ""}
+                              </span>
+                            </div>
+                            {assignmentPreview.tracks.length > 0 && (
+                              <p>
+                                {assignmentPreview.tracks.slice(0, 4).map((track) => track.name).join(" · ")}
+                                {assignmentPreview.tracks.length > 4
+                                  ? " · +" + (assignmentPreview.tracks.length - 4) + " altri"
+                                  : ""}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {bulkPreview && (
+                  <div className="preview-box bulk-preview-summary">
+                    <div className="preview-header">
+                      <div>
+                        <span className="section-kicker">ANTEPRIMA BULK</span>
+                        <h3>
+                          {bulkPreview.assignments.length} abbinamenti ·{" "}
+                          {bulkPreview.targets.reduce((total, target) => total + target.tracks.length, 0)} brani unici
+                        </h3>
                       </div>
-                    ) : (
-                      <p className="empty-inline">
-                        Nessun nuovo brano da aggiungere: le corrispondenze sono già nella playlist target.
-                      </p>
-                    )}
+                    </div>
+                    <div className="bulk-target-list">
+                      {bulkPreview.targets.map((target) => (
+                        <div className="bulk-target-row" key={target.targetId}>
+                          <span>{target.target?.name || "Playlist"}</span>
+                          <strong>{target.tracks.length} brani</strong>
+                          {target.added && <span className="bulk-added">Completata</span>}
+                          {!target.added && target.tracks.length === 0 && <span>Già aggiornata</span>}
+                        </div>
+                      ))}
+                    </div>
                     <p className="preview-footnote">
-                      I duplicati tra sorgenti e quelli già presenti nella destinazione vengono esclusi.
-                      {preview.skippedItems > 0
-                        ? ` ${preview.skippedItems} elementi locali, non musicali o non disponibili esclusi.`
-                        : ""}
-                      {preview.alreadyInTarget > 0
-                        ? ` ${preview.alreadyInTarget} brani erano già presenti nella destinazione.`
+                      I duplicati tra sorgenti, quelli già presenti nelle destinazioni e quelli coperti da un altro abbinamento sono esclusi.
+                      {bulkPreview.skippedItems > 0
+                        ? " " + bulkPreview.skippedItems + " elementi locali, non musicali o non disponibili esclusi."
                         : ""}
                     </p>
                   </div>
                 )}
 
-                <div className="panel-footer">
+                <div className="panel-footer bulk-panel-footer">
                   <button
                     className="secondary-button"
                     onClick={() => {
-                      setPreview(null);
+                      setBulkPreview(null);
                       setStep(2);
                     }}
                   >
                     Indietro
                   </button>
-                  {!preview ? (
+                  <div className="bulk-actions">
                     <button
                       className="primary-button"
-                      disabled={!targetId || loadingArtists}
-                      onClick={createPreview}
+                      disabled={!assignmentsReady || loadingArtists || adding}
+                      onClick={createBulkPreview}
                     >
-                      {loadingArtists ? <LoaderCircle className="spin" size={16} /> : "Genera anteprima"}
-                      <ArrowRight size={16} />
+                      {loadingArtists ? <LoaderCircle className="spin" size={16} /> : "Genera tutte le anteprime"}
                     </button>
-                  ) : (
-                    <button
-                      className="primary-button spotify-button"
-                      disabled={!preview.tracks.length || adding}
-                      onClick={addTracks}
-                    >
-                      {adding ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
-                      Aggiungi alla playlist
-                    </button>
-                  )}
+                    {bulkPreview && (
+                      <button
+                        className="primary-button spotify-button"
+                        disabled={
+                          adding ||
+                          bulkPreview.targets.every(
+                            (target) => target.added || target.tracks.length === 0
+                          )
+                        }
+                        onClick={addBulkTracks}
+                      >
+                        {adding ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
+                        Aggiungi tutto
+                      </button>
+                    )}
+                  </div>
                 </div>
               </section>
             )}
