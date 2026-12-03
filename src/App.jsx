@@ -1,3 +1,4 @@
+import packageJson from "../package.json";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
@@ -693,7 +694,7 @@ export default function App() {
       </main>
 
       <footer className="site-footer">
-        <span>CREATED FOR YOUR LIBRARY</span>
+        <span>CREATED FOR YOUR LIBRARY · v{packageJson.version}</span>
         <a href="https://developer.spotify.com/documentation/web-api" target="_blank" rel="noreferrer">
           Spotify Web API <ExternalLink size={12} />
         </a>
