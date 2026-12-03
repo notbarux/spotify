@@ -845,7 +845,7 @@ export default function App() {
           }}
         >
           <span className="brand-mark"><Music2 size={19} /></span>
-          <span>spotify<span className="brand-muted">tools</span></span>
+          <span>spotify{" "}<span className="brand-muted">tools</span></span>
         </a>
         <div className="topbar-right">
           <div className="topbar-meta">
