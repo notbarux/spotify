@@ -938,8 +938,18 @@ export default function App() {
                       if (index === 2 && assignments.length) setStep(3);
                     }}
                   >
-                    <span>{step > index + 1 ? <Check size={14} /> : number}</span>
-                    {label}
+                    {index === 2 ? (
+                      <span className="step-index">
+                        {step > index + 1 ? <Check size={14} /> : number}
+                      </span>
+                    ) : (
+                      <span className="step-count-pill">
+                        {index === 0
+                          ? `${sourceIds.length} selezionate`
+                          : `${artistIds.length} selezionati`}
+                      </span>
+                    )}
+                    <span className="step-label">{label}</span>
                   </button>
                 )
               )}

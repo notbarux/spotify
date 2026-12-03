@@ -231,18 +231,46 @@ code { font-family: var(--mono); color: #75e697; }
   font-weight: 700;
   transition: background .16s, color .16s;
 }
-.step > span {
+.step-index {
   display: grid;
   place-items: center;
   width: 23px;
   height: 23px;
+  flex: none;
   border: 1px solid #455148;
   border-radius: 50%;
   font: 10px var(--mono);
   background: #1a211c;
 }
+.step-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 5px 9px;
+  border: 1px solid #455148;
+  border-radius: 999px;
+  background: #1a211c;
+  color: #a5b0a8;
+  font: 10px var(--mono);
+  white-space: nowrap;
+}
+.step-label { white-space: nowrap; }
 .step.active { color: #8aefa5; background: #254a30; }
-.step.active > span, .step.done > span { background: var(--green); border-color: var(--green); color: #08200f; }
+.step.active .step-index, .step.done .step-index {
+  background: var(--green);
+  border-color: var(--green);
+  color: #08200f;
+}
+.step.active .step-count-pill {
+  border-color: #559c68;
+  background: #203d2a;
+  color: #8aefa5;
+}
+.step.done .step-count-pill {
+  border-color: #3e6548;
+  color: #75e697;
+}
 .step.done { color: #75e697; }
 .workflow-panel {
   border: 1px solid #2e3932;
@@ -591,7 +619,8 @@ code { font-family: var(--mono); color: #75e697; }
   .heading-art { display: none; }
   .steps { gap: 3px; padding: 5px; }
   .step { gap: 6px; min-height: 38px; padding: 0 5px; font-size: 10px; }
-  .step > span { width: 21px; height: 21px; }
+  .step-index { width: 21px; height: 21px; }
+  .step-count-pill { padding: 4px 6px; font-size: 9px; }
   .panel-heading { gap: 10px; }
   .panel-heading h2 { font-size: 19px; }
   .count-pill { font-size: 9px; padding: 6px 8px; }
