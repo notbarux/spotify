@@ -25,12 +25,12 @@ L'app è una SPA statica: **non deve contenere un Client Secret**. Il Client ID 
 ## Configurazione Spotify
 
 1. Crea un'app nel [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
-2. In App Settings, aggiungi la Redirect URI esatta. Esempio generico: `https://yourdomain.com/callback`. Per lo sviluppo locale usa `http://127.0.0.1:5173/`.
+2. In App Settings, aggiungi la Redirect URI esatta. Per questo progetto usa `https://spotify.barux.dev/callback/`; come esempio generico il formato è `https://yourdomain.com/callback/`. In locale usa `http://127.0.0.1:5173/callback/`.
 3. Copia `.env.example` in `.env.local` e configura il Client ID e la Redirect URI che userai nell'ambiente corrente:
 
    ```dotenv
    VITE_SPOTIFY_CLIENT_ID=il_tuo_client_id
-   VITE_SPOTIFY_REDIRECT_URI=http://127.0.0.1:5173/
+   VITE_SPOTIFY_REDIRECT_URI=http://127.0.0.1:5173/callback/
    ```
 
 4. Avvia il server locale:
@@ -40,7 +40,7 @@ L'app è una SPA statica: **non deve contenere un Client Secret**. Il Client ID 
    npm run dev
    ```
 
-La Redirect URI configurata su Spotify deve coincidere esattamente con quella usata dall'app.
+La build genera anche `docs/callback/index.html`, che rende disponibile la route statica `/callback/` su GitHub Pages. La Redirect URI configurata su Spotify deve coincidere esattamente con `VITE_SPOTIFY_REDIRECT_URI`, inclusi slash e maiuscole.
 
 ## Build e pubblicazione manuale
 
@@ -67,7 +67,7 @@ La cartella `docs/` è l'output pubblicabile. In **Settings → Pages**, configu
 
 `docs/CNAME` resta un file versionato nella repository e contiene il dominio personalizzato `spotify.barux.dev`. Vite svuota `docs/` durante la build, quindi lo script ripristina il contenuto di `docs/CNAME` dalla versione presente in `HEAD`.
 
-Il file viene escluso dal commit automatico della build: eventuali modifiche locali o staged a `docs/CNAME` vengono scartate, e il file rimane identico alla versione già presente su `main`.
+Il file resta versionato e viene ripristinato dalla versione presente su `main` dopo ogni build.
 
 La build usa `base: "/"`, perché il sito viene servito dalla root del dominio personalizzato.
 

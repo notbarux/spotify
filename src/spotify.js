@@ -7,10 +7,12 @@ const AUTH_SCOPES = [
   "playlist-modify-public",
 ].join(" ");
 
+let spotifyCallbackPromise = null;
+
 function base64Url(bytes) {
   return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
+    .replace(/\\+/g, "-")
+    .replace(/\\//g, "_")
     .replace(/=+$/, "");
 }
 
@@ -26,12 +28,22 @@ async function createChallenge(verifier) {
   return base64Url(new Uint8Array(digest));
 }
 
+function clearOAuthParams() {
+  const url = new URL(window.location.href);
+  ["code", "state", "error", "error_description"].forEach((key) => {
+    url.searchParams.delete(key);
+  });
+  const cleanUrl = url.pathname + url.search + url.hash;
+  window.history.replaceState({}, document.title, cleanUrl);
+}
+
 export function getSpotifyConfig() {
   return {
     clientId: import.meta.env.VITE_SPOTIFY_CLIENT_ID?.trim() || "",
+    // The static build publishes docs/callback/index.html as this route.
     redirectUri:
       import.meta.env.VITE_SPOTIFY_REDIRECT_URI?.trim() ||
-      `${window.location.origin}${window.location.pathname}`,
+      `${window.location.origin}/callback/`,
   };
 }
 
@@ -39,6 +51,25 @@ export async function beginSpotifyLogin() {
   const { clientId, redirectUri } = getSpotifyConfig();
   if (!clientId) {
     throw new Error("Configura VITE_SPOTIFY_CLIENT_ID prima di accedere.");
+  }
+
+  let callbackUrl;
+  try {
+    callbackUrl = new URL(redirectUri);
+  } catch {
+    throw new Error("VITE_SPOTIFY_REDIRECT_URI non è un URL valido.");
+  }
+  if (callbackUrl.origin !== window.location.origin) {
+    throw new Error(
+      "La Redirect URI deve usare lo stesso dominio dell'app per completare il flusso PKCE."
+    );
+  }
+  if (
+    callbackUrl.protocol !== "https:" &&
+    !(callbackUrl.protocol === "http:" &&
+      (callbackUrl.hostname === "127.0.0.1" || callbackUrl.hostname === "[::1]"))
+  ) {
+    throw new Error("La Redirect URI deve usare HTTPS (HTTP è consentito solo per 127.0.0.1 in locale).");
   }
 
   const verifier = randomVerifier();
@@ -61,53 +92,78 @@ export async function beginSpotifyLogin() {
   window.location.assign(`${AUTH_BASE}/authorize?${params.toString()}`);
 }
 
-export async function completeSpotifyLogin() {
+async function finishSpotifyLogin() {
   const params = new URLSearchParams(window.location.search);
   const code = params.get("code");
   const oauthError = params.get("error");
 
+  if (!code && !oauthError) return null;
+
+  // Remove the one-time authorization code from the address bar immediately.
+  clearOAuthParams();
+
   if (oauthError) {
-    window.history.replaceState({}, document.title, window.location.pathname);
+    sessionStorage.removeItem("spotify_pkce_verifier");
+    sessionStorage.removeItem("spotify_oauth_state");
+    const description = params.get("error_description");
     throw new Error(
       oauthError === "access_denied"
         ? "Accesso Spotify annullato."
-        : `Autorizzazione Spotify non riuscita: ${oauthError}`
+        : description || `Autorizzazione Spotify non riuscita: ${oauthError}`
     );
   }
-  if (!code) return null;
 
   const state = params.get("state");
   const expectedState = sessionStorage.getItem("spotify_oauth_state");
   if (!state || state !== expectedState) {
-    throw new Error("Verifica OAuth non riuscita: parametro state non valido.");
+    sessionStorage.removeItem("spotify_pkce_verifier");
+    sessionStorage.removeItem("spotify_oauth_state");
+    throw new Error(
+      "Verifica OAuth non riuscita: parametro state non valido. Avvia un nuovo accesso dalla pagina dell'app."
+    );
   }
 
   const verifier = sessionStorage.getItem("spotify_pkce_verifier");
   const { clientId, redirectUri } = getSpotifyConfig();
   if (!verifier || !clientId) {
-    throw new Error("Sessione OAuth incompleta. Riprova ad accedere.");
+    sessionStorage.removeItem("spotify_pkce_verifier");
+    sessionStorage.removeItem("spotify_oauth_state");
+    throw new Error(
+      "Sessione PKCE incompleta. Assicurati di tornare sullo stesso dominio e riprova ad accedere."
+    );
   }
 
-  const response = await fetch(`${AUTH_BASE}/api/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: clientId,
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirectUri,
-      code_verifier: verifier,
-    }),
-  });
-  const payload = await response.json();
+  let response;
+  let payload;
+  try {
+    response = await fetch(`${AUTH_BASE}/api/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: clientId,
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      }),
+    });
+    payload = await response.json();
+  } catch (error) {
+    sessionStorage.removeItem("spotify_pkce_verifier");
+    sessionStorage.removeItem("spotify_oauth_state");
+    throw new Error(
+      `Impossibile contattare Spotify per completare il login: ${error.message}`
+    );
+  }
 
   sessionStorage.removeItem("spotify_pkce_verifier");
   sessionStorage.removeItem("spotify_oauth_state");
-  window.history.replaceState({}, document.title, window.location.pathname);
 
   if (!response.ok) {
     throw new Error(
-      payload.error_description || "Impossibile completare l'accesso Spotify."
+      payload.error_description ||
+      payload.error?.message ||
+      `Spotify non ha accettato il token exchange (HTTP ${response.status}). Controlla che la Redirect URI sia identica a quella usata nella richiesta di autorizzazione.`
     );
   }
 
@@ -116,6 +172,17 @@ export async function completeSpotifyLogin() {
     refreshToken: payload.refresh_token,
     expiresAt: Date.now() + payload.expires_in * 1000,
   };
+}
+
+export function completeSpotifyLogin() {
+  // React StrictMode re-runs effects in development. Share one token exchange
+  // so Spotify's single-use authorization code is never redeemed twice.
+  if (!spotifyCallbackPromise) {
+    spotifyCallbackPromise = finishSpotifyLogin().finally(() => {
+      spotifyCallbackPromise = null;
+    });
+  }
+  return spotifyCallbackPromise;
 }
 
 export async function refreshSpotifyToken(refreshToken) {
@@ -194,7 +261,6 @@ export class SpotifyApi {
     return this.getAll("/me/playlists?limit=50");
   }
 
-  // Spotify's February 2026 API uses /items and item.item instead of /tracks.
   getPlaylistItems(playlistId) {
     return this.getAll(
       `/playlists/${encodeURIComponent(playlistId)}/items?limit=50&additional_types=track`

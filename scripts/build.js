@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, copyFile } from "node:fs/promises";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { build as viteBuild } from "vite";
@@ -89,6 +89,12 @@ async function main() {
   try {
     console.log("\nBuilding spotify-tools v" + newVersion + "…\n");
     await viteBuild();
+
+    // Publish the same SPA entry point under /callback/ so the OAuth redirect
+    // resolves on GitHub Pages instead of returning a static-hosting 404.
+    const callbackPath = path.join(docsPath, "callback");
+    await mkdir(callbackPath, { recursive: true });
+    await copyFile(path.join(docsPath, "index.html"), path.join(callbackPath, "index.html"));
 
     // Vite empties docs/ on each build; restore the tracked CNAME exactly as in HEAD.
     await mkdir(docsPath, { recursive: true });
