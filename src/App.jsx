@@ -192,6 +192,12 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [importingConfig, setImportingConfig] = useState(false);
 
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timeoutId = window.setTimeout(() => setNotice(""), 5000);
+    return () => window.clearTimeout(timeoutId);
+  }, [notice]);
+
   const api = useMemo(() => {
     if (!session) return null;
     return new SpotifyApi(async () => {
@@ -989,10 +995,12 @@ export default function App() {
             </div>
 
             {notice && (
-              <div className="notice">
+              <div className="notice toast-notice" role="status" aria-live="polite">
                 <CheckCircle2 size={18} />
                 <span>{notice}</span>
-                <button onClick={() => setNotice("")}><X size={16} /></button>
+                <button onClick={() => setNotice("")} aria-label="Chiudi notifica">
+                  <X size={16} />
+                </button>
               </div>
             )}
             {error && (

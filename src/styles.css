@@ -464,6 +464,28 @@ code { font-family: var(--mono); color: #75e697; }
 .notice span, .error-banner span { flex: 1; }
 .notice button, .error-banner button { display: grid; place-items: center; border: 0; padding: 3px; background: transparent; color: inherit; border-radius: 6px; }
 .notice button:hover, .error-banner button:hover { background: rgba(0,0,0,.05); }
+.toast-notice {
+  position: fixed;
+  z-index: 1000;
+  top: 88px;
+  right: 24px;
+  width: min(440px, calc(100vw - 32px));
+  margin: 0;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, .38);
+  animation: toast-lifecycle 5s ease-in-out forwards;
+}
+@keyframes toast-lifecycle {
+  0% { opacity: 0; transform: translateX(28px); }
+  8% { opacity: 1; transform: translateX(0); }
+  90% { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(36px); }
+}
+@media (max-width: 760px) {
+  .toast-notice { top: 76px; right: 12px; width: calc(100vw - 24px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-notice { animation: none; }
+}
 .page-footnote { display: flex; justify-content: space-between; gap: 12px; color: #98a49b; font: 9px var(--mono); letter-spacing: .35px; margin: 17px 4px 34px; }
 .page-footnote > span:last-child { font-family: "Manrope", sans-serif; letter-spacing: 0; font-size: 10px; }
 .site-footer {
