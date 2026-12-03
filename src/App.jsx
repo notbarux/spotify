@@ -12,7 +12,6 @@ import {
   ExternalLink,
   LoaderCircle,
   LogOut,
-  Music2,
   Plus,
   Search,
   ShieldCheck,
@@ -849,7 +848,6 @@ export default function App() {
             setStep(1);
           }}
         >
-          <span className="brand-mark"><Music2 size={19} /></span>
           <span className="brand-wordmark"><span>spotify</span><span className="brand-muted">tools</span></span>
         </a>
         <div className="topbar-right">
