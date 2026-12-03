@@ -937,14 +937,12 @@ export default function App() {
                       if (index === 2 && assignments.length) setStep(3);
                     }}
                   >
+                    <span className="step-label">{label}</span>
                     {index !== 2 && (
                       <span className="step-count-pill">
-                        {index === 0
-                          ? `${sourceIds.length} selezionate`
-                          : `${artistIds.length} selezionati`}
+                        {index === 0 ? sourceIds.length : artistIds.length}
                       </span>
                     )}
-                    <span className="step-label">{label}</span>
                   </button>
                 )
               )}
@@ -1007,19 +1005,19 @@ export default function App() {
                     <div className="panel-title-row">
                       <h2>Scegli le playlist sorgente</h2>
                       <span className="count-pill">{sourceIds.length}</span>
+                      <button
+                        className="primary-button panel-heading-action"
+                        disabled={!sourceIds.length || loadingAccount}
+                        onClick={() => setStep(2)}
+                      >
+                        Scegli gli artisti <ArrowRight size={16} />
+                      </button>
                     </div>
-                    <p>Seleziona una o più playlist di tua proprietà da cui leggere i brani.</p>
+                    <div className="panel-description-row">
+                      <p>Seleziona una o più playlist di tua proprietà da cui leggere i brani.</p>
+                      <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
+                    </div>
                   </div>
-                </div>
-                <div className="panel-top-actions">
-                  <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
-                  <button
-                    className="primary-button"
-                    disabled={!sourceIds.length || loadingAccount}
-                    onClick={() => setStep(2)}
-                  >
-                    Scegli gli artisti <ArrowRight size={16} />
-                  </button>
                 </div>
 
                 {loadingAccount ? (
@@ -1058,18 +1056,16 @@ export default function App() {
                     <div className="panel-title-row">
                       <h2>Quali artisti vuoi ascoltare?</h2>
                       <span className="count-pill">{artistIds.length}</span>
+                      <button
+                        className="primary-button panel-heading-action"
+                        disabled={!artistIds.length || loadingArtists}
+                        onClick={openAssignments}
+                      >
+                        Configura abbinamenti <ArrowRight size={16} />
+                      </button>
                     </div>
                     <p>Gli artisti vengono raccolti dai brani delle playlist selezionate.</p>
                   </div>
-                </div>
-                <div className="panel-top-actions panel-actions-end">
-                  <button
-                    className="primary-button"
-                    disabled={!artistIds.length || loadingArtists}
-                    onClick={openAssignments}
-                  >
-                    Configura abbinamenti <ArrowRight size={16} />
-                  </button>
                 </div>
 
                 {loadingArtists ? (
@@ -1125,35 +1121,34 @@ export default function App() {
               <section className="workflow-panel">
                 <div className="panel-heading">
                   <div>
-                    <h2>Abbina artisti e playlist</h2>
+                    <div className="panel-title-row">
+                      <h2>Abbina artisti e playlist</h2>
+                      <div className="bulk-actions panel-heading-actions">
+                        <button
+                          className="primary-button"
+                          disabled={!assignmentsReady || loadingArtists || adding}
+                          onClick={createBulkPreview}
+                        >
+                          {loadingArtists ? <LoaderCircle className="spin" size={16} /> : "Genera tutte le anteprime"}
+                        </button>
+                        {bulkPreview && (
+                          <button
+                            className="primary-button spotify-button"
+                            disabled={
+                              adding ||
+                              bulkPreview.targets.every(
+                                (target) => target.added || target.tracks.length === 0
+                              )
+                            }
+                            onClick={addBulkTracks}
+                          >
+                            {adding ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
+                            Aggiungi tutto
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     <p>Crea un abbinamento per ogni artista e playlist di destinazione. Puoi gestirne anche 10 o 20 insieme.</p>
-                  </div>
-                  <span className="count-pill">{assignments.length} abbinamenti</span>
-                </div>
-                <div className="panel-top-actions panel-actions-end">
-                  <div className="bulk-actions">
-                    <button
-                      className="primary-button"
-                      disabled={!assignmentsReady || loadingArtists || adding}
-                      onClick={createBulkPreview}
-                    >
-                      {loadingArtists ? <LoaderCircle className="spin" size={16} /> : "Genera tutte le anteprime"}
-                    </button>
-                    {bulkPreview && (
-                      <button
-                        className="primary-button spotify-button"
-                        disabled={
-                          adding ||
-                          bulkPreview.targets.every(
-                            (target) => target.added || target.tracks.length === 0
-                          )
-                        }
-                        onClick={addBulkTracks}
-                      >
-                        {adding ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
-                        Aggiungi tutto
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -1305,10 +1300,6 @@ export default function App() {
               </section>
             )}
 
-            <div className="page-footnote">
-              <span>SPOTIFY TOOLS <span>·</span> ARTISTS PLAYLISTS</span>
-              <span>I brani vengono aggiunti alla fine della playlist target.</span>
-            </div>
           </>
         )}
       </main>
