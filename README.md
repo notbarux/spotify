@@ -57,7 +57,7 @@ L'app è una SPA statica: **non deve contenere un Client Secret**. Il Client ID 
 3. In **Settings → Pages**, seleziona **GitHub Actions** come Build and deployment source.
 4. Esegui un push su `main` o avvia manualmente il workflow **Deploy to GitHub Pages**.
 
-Il workflow costruisce la SPA con il base path `/spotify/` e pubblica `dist/`.
+Il workflow costruisce la SPA con il base path `/spotify/` e genera l'output in `docs/`, che viene pubblicata su GitHub Pages.
 
 ## Note Spotify
 
