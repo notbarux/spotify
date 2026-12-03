@@ -10,7 +10,6 @@ import {
   CircleAlert,
   Disc3,
   ExternalLink,
-  Headphones,
   LoaderCircle,
   LogOut,
   Music2,
@@ -851,11 +850,11 @@ export default function App() {
           }}
         >
           <span className="brand-mark"><Music2 size={19} /></span>
-          <span>spotify{" "}<span className="brand-muted">tools</span></span>
+          <span className="brand-wordmark"><span>spotify</span><span className="brand-muted">tools</span></span>
         </a>
         <div className="topbar-right">
           <div className="topbar-meta">
-            <span className="app-version">CREATED FOR YOUR LIBRARY · v{packageJson.version}</span>
+            <span className="app-version">v{packageJson.version}</span>
             <a
               className="api-reference"
               href="https://developer.spotify.com/documentation/web-api"
@@ -926,10 +925,7 @@ export default function App() {
                 <h1>Artists <span>Playlists</span></h1>
                 <p>Seleziona le playlist, scegli gli artisti e crea la tua raccolta.</p>
               </div>
-              <div className="heading-art">
-                <Headphones size={38} strokeWidth={1.2} />
-              </div>
-            </section>
+</section>
 
             <nav className="steps" aria-label="Passaggi">
               {[["01", "Sorgenti"], ["02", "Artisti"], ["03", "Riepilogo"]].map(
@@ -1015,10 +1011,12 @@ export default function App() {
                 <div className="panel-heading">
                   <div>
                     <span className="section-kicker">PASSAGGIO 01</span>
-                    <h2>Scegli le playlist sorgente</h2>
+                    <div className="panel-title-row">
+                      <h2>Scegli le playlist sorgente</h2>
+                      <span className="count-pill">{sourceIds.length}</span>
+                    </div>
                     <p>Seleziona una o più playlist di tua proprietà da cui leggere i brani.</p>
                   </div>
-                  <span className="count-pill">{sourceIds.length} selezionate</span>
                 </div>
                 <div className="panel-top-actions">
                   <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
@@ -1065,10 +1063,12 @@ export default function App() {
                 <div className="panel-heading">
                   <div>
                     <span className="section-kicker">PASSAGGIO 02</span>
-                    <h2>Quali artisti vuoi ascoltare?</h2>
+                    <div className="panel-title-row">
+                      <h2>Quali artisti vuoi ascoltare?</h2>
+                      <span className="count-pill">{artistIds.length}</span>
+                    </div>
                     <p>Gli artisti vengono raccolti dai brani delle playlist selezionate.</p>
                   </div>
-                  <span className="count-pill">{artistIds.length} selezionati</span>
                 </div>
                 <div className="panel-top-actions">
                   <button className="secondary-button" onClick={() => setStep(1)}>Indietro</button>
