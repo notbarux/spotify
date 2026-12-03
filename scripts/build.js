@@ -42,12 +42,21 @@ async function main() {
     throw new Error('La build con commit automatico può essere eseguita solo sul branch "main".');
   }
 
-  const status = git(["status", "--porcelain", "--untracked-files=all"], {
-    silent: true,
-  }).trim();
-  if (status) {
+  // npm install may create an untracked package-lock.json. That file is
+  // handled below; all other local changes must be committed or stashed.
+  const statusLines = git(
+    ["status", "--porcelain", "--untracked-files=all"],
+    { silent: true }
+  )
+    .split(/\r?\n/)
+    .filter(Boolean);
+  const unexpectedChanges = statusLines.filter((line) => {
+    const filePath = line.slice(3).replace(/^"|"$/g, "");
+    return filePath !== "package-lock.json";
+  });
+  if (unexpectedChanges.length) {
     throw new Error(
-      "Working tree non pulito. Fai commit o stash delle modifiche prima di eseguire npm run build."
+      "Working tree non pulito. Fai commit o stash delle altre modifiche prima di eseguire npm run build."
     );
   }
 
@@ -55,8 +64,7 @@ async function main() {
 
   const originalPackageText = await readFile(packagePath, "utf8");
   const packageJson = JSON.parse(originalPackageText);
-  const oldVersion = packageJson.version;
-  const newVersion = incrementPatch(oldVersion);
+  const newVersion = incrementPatch(packageJson.version);
 
   const originalLockText = await readOptional(lockPath);
   const cnameContents = await readOptional(cnamePath);
@@ -94,6 +102,9 @@ async function main() {
     }
     throw error;
   }
+
+  // Also untrack CNAME in older local clones without deleting the local file.
+  git(["rm", "--cached", "--ignore-unmatch", "--", "docs/CNAME"]);
 
   const stagePaths = ["package.json", "docs/"];
   if (originalLockText !== null) stagePaths.splice(1, 0, "package-lock.json");
