@@ -25,7 +25,7 @@ L'app è una SPA statica: **non deve contenere un Client Secret**. Il Client ID 
 ## Configurazione locale
 
 1. Crea un'app nel [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
-2. In App Settings, aggiungi come Redirect URI esatto `http://127.0.0.1:5173/` (oppure l'URI locale che userai).
+2. In App Settings, aggiungi come Redirect URI esatto l'URL di callback della tua app. Esempio generico: `https://yourdomain.com/callback`. Per lo sviluppo locale usa `http://127.0.0.1:5173/`.
 3. Copia `.env.example` in `.env.local` e imposta:
 
    ```dotenv
@@ -44,9 +44,9 @@ L'app è una SPA statica: **non deve contenere un Client Secret**. Il Client ID 
 
 ## Deploy su GitHub Pages
 
-1. Nel Spotify Developer Dashboard aggiungi la Redirect URI pubblica esatta:
+1. Nel Spotify Developer Dashboard aggiungi la Redirect URI pubblica esatta. Esempio generico: `https://yourdomain.com/callback`.
 
-   `https://notbarux.github.io/spotify/`
+   Per questo deployment GitHub Pages, usa invece l'URL effettivo dell'app: `https://notbarux.github.io/spotify/`. Il callback deve puntare a un percorso che serve la SPA.
 
 2. Nel repository apri **Settings → Secrets and variables → Actions → Variables** e crea:
    - `VITE_SPOTIFY_CLIENT_ID`: Client ID dell'app Spotify.
