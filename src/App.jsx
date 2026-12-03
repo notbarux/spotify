@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
+  Download,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -188,6 +190,7 @@ export default function App() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [importingConfig, setImportingConfig] = useState(false);
 
   const api = useMemo(() => {
     if (!session) return null;
@@ -609,6 +612,188 @@ export default function App() {
     }
   }
 
+  function exportConfiguration() {
+    if (!user?.id || !sourcePlaylists.length || !assignmentsReady) {
+      setError("Completa almeno un abbinamento valido prima di esportare la configurazione.");
+      return;
+    }
+
+    const configuration = {
+      format: "spotify-tools-config",
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      spotifyUserId: user.id,
+      sourcePlaylists: sourcePlaylists.map((playlist) => ({
+        id: playlist.id,
+        name: playlist.name,
+      })),
+      assignments: assignments.map((assignment) => {
+        const artist = artists.find((item) => item.id === assignment.artistId);
+        const target = ownedPlaylists.find((item) => item.id === assignment.targetId);
+        return {
+          artist: { id: artist.id, name: artist.name },
+          targetPlaylist: { id: target.id, name: target.name },
+        };
+      }),
+    };
+
+    const blob = new Blob(
+      [JSON.stringify(configuration, null, 2) + "\n"],
+      { type: "application/json" }
+    );
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download =
+      "spotify-tools-config-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    setNotice(
+      "Configurazione esportata: " +
+        sourcePlaylists.length +
+        " playlist sorgenti e " +
+        assignments.length +
+        " abbinamenti."
+    );
+    setError("");
+  }
+
+  async function importConfiguration(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setImportingConfig(true);
+    setError("");
+    setNotice("");
+
+    try {
+      if (!api || !user?.id) {
+        throw new Error("Accedi a Spotify prima di importare una configurazione.");
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        throw new Error("Il file supera il limite consentito di 2 MB.");
+      }
+
+      const configuration = JSON.parse(await file.text());
+      if (
+        configuration?.format !== "spotify-tools-config" ||
+        configuration?.schemaVersion !== 1 ||
+        !Array.isArray(configuration.sourcePlaylists) ||
+        !Array.isArray(configuration.assignments)
+      ) {
+        throw new Error("Formato non riconosciuto o versione della configurazione non supportata.");
+      }
+      if (
+        configuration.sourcePlaylists.length > 500 ||
+        configuration.assignments.length > 1000
+      ) {
+        throw new Error("La configurazione contiene un numero eccessivo di elementi.");
+      }
+
+      const sourceIdsFromFile = [
+        ...new Set(
+          configuration.sourcePlaylists
+            .map((playlist) => playlist?.id)
+            .filter((id) => typeof id === "string" && id.length > 0)
+        ),
+      ];
+      const availableSources = sourceIdsFromFile
+        .map((id) => ownedPlaylists.find((playlist) => playlist.id === id))
+        .filter(Boolean);
+      const missingSources = sourceIdsFromFile.length - availableSources.length;
+
+      if (!availableSources.length) {
+        throw new Error(
+          "Nessuna playlist sorgente del file è disponibile tra le playlist di tua proprietà in questo account."
+        );
+      }
+
+      setLoadingArtists(true);
+      const playlistArtists = await Promise.all(
+        availableSources.map((playlist) =>
+          getPlaylistArtists(api, user.id, playlist)
+        )
+      );
+      const nextArtists = normalizeArtists(playlistArtists.flat());
+      const artistById = new Map(nextArtists.map((artist) => [artist.id, artist]));
+      const playlistById = new Map(
+        ownedPlaylists.map((playlist) => [playlist.id, playlist])
+      );
+      const importedAssignments = [];
+      const seenPairs = new Set();
+      let missingArtists = 0;
+      let missingTargets = 0;
+      let duplicatePairs = 0;
+
+      configuration.assignments.forEach((entry) => {
+        const artistId = entry?.artist?.id;
+        const targetId = entry?.targetPlaylist?.id;
+        if (typeof artistId !== "string" || !artistId || !artistById.has(artistId)) {
+          missingArtists += 1;
+          return;
+        }
+        if (typeof targetId !== "string" || !targetId || !playlistById.has(targetId)) {
+          missingTargets += 1;
+          return;
+        }
+
+        const pairKey = artistId + "::" + targetId;
+        if (seenPairs.has(pairKey)) {
+          duplicatePairs += 1;
+          return;
+        }
+        seenPairs.add(pairKey);
+        importedAssignments.push({
+          id: "import-" + importedAssignments.length + "-" + artistId + "-" + targetId,
+          artistId,
+          targetId,
+        });
+      });
+
+      setSourceIds(availableSources.map((playlist) => playlist.id));
+      setArtists(nextArtists);
+      setArtistIds([...new Set(importedAssignments.map((item) => item.artistId))]);
+      setAssignments(importedAssignments);
+      setTargetId(
+        importedAssignments[0]?.targetId ||
+          availableSources[0]?.id ||
+          targetId
+      );
+      setBulkPreview(null);
+      setArtistSearch("");
+      setStep(importedAssignments.length ? 3 : 2);
+
+      const warnings = [];
+      if (missingSources) warnings.push(missingSources + " playlist sorgenti non disponibili");
+      if (missingArtists) warnings.push(missingArtists + " associazioni con artista non trovato");
+      if (missingTargets) warnings.push(missingTargets + " associazioni con playlist destinazione non trovata");
+      if (duplicatePairs) warnings.push(duplicatePairs + " associazioni duplicate ignorate");
+      if (
+        configuration.spotifyUserId &&
+        configuration.spotifyUserId !== user.id
+      ) {
+        warnings.push("file creato con un altro account Spotify");
+      }
+
+      setNotice(
+        "Configurazione importata: " +
+          availableSources.length +
+          " playlist sorgenti e " +
+          importedAssignments.length +
+          " abbinamenti." +
+          (warnings.length ? " Attenzione: " + warnings.join("; ") + "." : "")
+      );
+    } catch (importError) {
+      setError("Importazione non riuscita: " + importError.message);
+    } finally {
+      setLoadingArtists(false);
+      setImportingConfig(false);
+      event.target.value = "";
+    }
+  }
+
   function logout() {
     sessionStorage.removeItem(SESSION_KEY);
     setSession(null);
@@ -737,6 +922,39 @@ export default function App() {
                 )
               )}
             </nav>
+
+            <div className="configuration-toolbar">
+              <div className="configuration-copy">
+                <strong>Configurazioni</strong>
+                <span>Salva e riutilizza playlist sorgenti e abbinamenti artista/playlist</span>
+              </div>
+              <div className="configuration-actions">
+                <label
+                  className={
+                    "secondary-button configuration-import" +
+                    ((!api || loadingAccount || importingConfig) ? " configuration-disabled" : "")
+                  }
+                >
+                  {importingConfig ? <LoaderCircle className="spin" size={15} /> : <Upload size={15} />}
+                  Importa
+                  <input
+                    className="configuration-file-input"
+                    type="file"
+                    accept=".json,application/json"
+                    disabled={!api || loadingAccount || importingConfig}
+                    onChange={importConfiguration}
+                    aria-label="Importa configurazione Spotify Tools"
+                  />
+                </label>
+                <button
+                  className="secondary-button"
+                  disabled={!assignmentsReady || importingConfig || loadingArtists}
+                  onClick={exportConfiguration}
+                >
+                  <Download size={15} /> Esporta
+                </button>
+              </div>
+            </div>
 
             {notice && (
               <div className="notice">
