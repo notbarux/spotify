@@ -758,7 +758,7 @@ export default function App() {
       setAssignments(importedAssignments);
       setTargetId(
         importedAssignments[0]?.targetId ||
-          availableSources[0]?.id ||
+          alphabeticalOwnedPlaylists[0]?.id ||
           targetId
       );
       setBulkPreview(null);
