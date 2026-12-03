@@ -1004,19 +1004,18 @@ export default function App() {
                   <div>
                     <div className="panel-title-row">
                       <h2>Scegli le playlist sorgente</h2>
-                      <span className="count-pill">{sourceIds.length}</span>
-                      <button
-                        className="primary-button panel-heading-action"
-                        disabled={!sourceIds.length || loadingAccount}
-                        onClick={() => setStep(2)}
-                      >
-                        Scegli gli artisti <ArrowRight size={16} />
-                      </button>
+                      <div className="panel-heading-actions">
+                        <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
+                        <button
+                          className="primary-button"
+                          disabled={!sourceIds.length || loadingAccount}
+                          onClick={() => setStep(2)}
+                        >
+                          Scegli gli artisti <ArrowRight size={16} />
+                        </button>
+                      </div>
                     </div>
-                    <div className="panel-description-row">
-                      <p>Seleziona una o più playlist di tua proprietà da cui leggere i brani.</p>
-                      <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
-                    </div>
+                    <p>Seleziona una o più playlist di tua proprietà da cui leggere i brani.</p>
                   </div>
                 </div>
 
@@ -1055,7 +1054,6 @@ export default function App() {
                   <div>
                     <div className="panel-title-row">
                       <h2>Quali artisti vuoi ascoltare?</h2>
-                      <span className="count-pill">{artistIds.length}</span>
                       <button
                         className="primary-button panel-heading-action"
                         disabled={!artistIds.length || loadingArtists}
