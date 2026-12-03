@@ -70,6 +70,31 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .brand-muted { color: #98a59c; font-weight: 500; }
 .topbar-right { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.topbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: #a0aca4;
+  font: 9px var(--mono);
+  letter-spacing: .7px;
+  white-space: nowrap;
+}
+.app-version {
+  color: #a0aca4;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.api-reference {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #a6b0a8;
+  font: inherit;
+  letter-spacing: 0;
+  text-decoration: none;
+  transition: color .16s;
+}
+.api-reference:hover { color: #79e598; }
 .status-dot { width: 7px; height: 7px; background: #1ed760; border-radius: 50%; box-shadow: 0 0 0 4px #1ed76025; }
 .topbar-caption { font-size: 11px; }
 .account-chip {
@@ -530,9 +555,8 @@ code { font-family: var(--mono); color: #75e697; }
 
 @media (max-width: 760px) {
   .topbar { min-height: 66px; padding: 0 18px; }
-  .topbar-meta { gap: 9px; }
-  .app-version { padding: 4px 6px; font-size: 9px; }
-  .api-reference { font-size: 10px; }
+  .topbar-meta { gap: 9px; font-size: 8px; letter-spacing: .35px; }
+  .api-reference { font-size: inherit; }
   .account-chip { margin-left: 0; }
   .account-chip { margin-left: 5px; }
   main { width: min(100% - 30px, 1120px); }

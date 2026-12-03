@@ -849,14 +849,14 @@ export default function App() {
         </a>
         <div className="topbar-right">
           <div className="topbar-meta">
-            <span className="app-version">v{packageJson.version}</span>
+            <span className="app-version">CREATED FOR YOUR LIBRARY · v{packageJson.version}</span>
             <a
               className="api-reference"
               href="https://developer.spotify.com/documentation/web-api"
               target="_blank"
               rel="noreferrer"
             >
-              API reference <ExternalLink size={12} />
+              Spotify Web API <ExternalLink size={12} />
             </a>
           </div>
           {user && (
