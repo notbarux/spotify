@@ -327,12 +327,12 @@ code { font-family: var(--mono); color: #75e697; }
   border: 1px solid #404b43;
   border-radius: 10px;
   color: #9ca89f;
-  background: #fbfdfb;
+  background: #202822;
 }
 .search-field:focus-within { border-color: #73d88c; box-shadow: 0 0 0 3px #1ed76022; }
 .search-field input { width: 100%; height: 40px; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 12px; }
 .search-field input::placeholder { color: #9da9a0; }
-.text-button { border: 0; background: transparent; color: #16843f; padding: 8px 0; font-size: 11px; font-weight: 800; }
+.text-button { border: 0; background: transparent; color: #75e697; padding: 8px 0; font-size: 11px; font-weight: 800; }
 .text-button:hover { color: #75e697; text-decoration: underline; text-underline-offset: 3px; }
 .artist-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
 .artist-card {
@@ -378,7 +378,7 @@ code { font-family: var(--mono); color: #75e697; }
   border: 1px solid #3b473e;
   border-radius: 10px;
   outline: 0;
-  background: #fbfdfb;
+  background: #202822;
   color: #e3eae5;
   font-size: 12px;
 }
