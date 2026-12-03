@@ -1006,7 +1006,6 @@ export default function App() {
               <section className="workflow-panel">
                 <div className="panel-heading">
                   <div>
-                    <span className="section-kicker">PASSAGGIO 01</span>
                     <div className="panel-title-row">
                       <h2>Scegli le playlist sorgente</h2>
                       <span className="count-pill">{sourceIds.length}</span>
@@ -1058,7 +1057,6 @@ export default function App() {
               <section className="workflow-panel">
                 <div className="panel-heading">
                   <div>
-                    <span className="section-kicker">PASSAGGIO 02</span>
                     <div className="panel-title-row">
                       <h2>Quali artisti vuoi ascoltare?</h2>
                       <span className="count-pill">{artistIds.length}</span>
@@ -1129,7 +1127,6 @@ export default function App() {
               <section className="workflow-panel">
                 <div className="panel-heading">
                   <div>
-                    <span className="section-kicker">PASSAGGIO 03</span>
                     <h2>Abbina artisti e playlist</h2>
                     <p>Crea un abbinamento per ogni artista e playlist di destinazione. Puoi gestirne anche 10 o 20 insieme.</p>
                   </div>
