@@ -763,6 +763,15 @@ export default function App() {
                   </div>
                   <span className="count-pill">{sourceIds.length} selezionate</span>
                 </div>
+                <div className="panel-top-actions">
+                  <button
+                    className="primary-button"
+                    disabled={!sourceIds.length || loadingAccount}
+                    onClick={() => setStep(2)}
+                  >
+                    Scegli gli artisti <ArrowRight size={16} />
+                  </button>
+                </div>
 
                 {loadingAccount ? (
                   <div className="loading-state"><LoaderCircle className="spin" /> Caricamento libreria…</div>
@@ -812,6 +821,15 @@ export default function App() {
                     <p>Gli artisti vengono raccolti dai brani delle playlist selezionate.</p>
                   </div>
                   <span className="count-pill">{artistIds.length} selezionati</span>
+                </div>
+                <div className="panel-top-actions">
+                  <button
+                    className="primary-button"
+                    disabled={!artistIds.length || loadingArtists}
+                    onClick={openAssignments}
+                  >
+                    Configura abbinamenti <ArrowRight size={16} />
+                  </button>
                 </div>
 
                 {loadingArtists ? (
@@ -882,6 +900,32 @@ export default function App() {
                     <p>Crea un abbinamento per ogni artista e playlist di destinazione. Puoi gestirne anche 10 o 20 insieme.</p>
                   </div>
                   <span className="count-pill">{assignments.length} abbinamenti</span>
+                </div>
+                <div className="panel-top-actions">
+                  <div className="bulk-actions">
+                    <button
+                      className="primary-button"
+                      disabled={!assignmentsReady || loadingArtists || adding}
+                      onClick={createBulkPreview}
+                    >
+                      {loadingArtists ? <LoaderCircle className="spin" size={16} /> : "Genera tutte le anteprime"}
+                    </button>
+                    {bulkPreview && (
+                      <button
+                        className="primary-button spotify-button"
+                        disabled={
+                          adding ||
+                          bulkPreview.targets.every(
+                            (target) => target.added || target.tracks.length === 0
+                          )
+                        }
+                        onClick={addBulkTracks}
+                      >
+                        {adding ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
+                        Aggiungi tutto
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="selection-summary">
