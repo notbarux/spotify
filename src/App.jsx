@@ -395,7 +395,9 @@ export default function App() {
       {
         id: "assignment-" + Date.now() + "-" + current.length,
         artistId: "",
-        targetId: targetId || alphabeticalOwnedPlaylists[0]?.id || "",
+        targetId: ownedPlaylists.some((playlist) => playlist.id === targetId)
+          ? targetId
+          : alphabeticalOwnedPlaylists[0]?.id || "",
       },
     ]);
     setBulkPreview(null);
@@ -584,6 +586,8 @@ export default function App() {
         );
       }
 
+      const updatedPlaylists = await api.getPlaylists();
+      setPlaylists(updatedPlaylists);
       setNotice(
         addedTrackCount > 0
           ? addedTrackCount + " brani aggiunti in " + completedPlaylistCount + " playlist."
@@ -595,8 +599,6 @@ export default function App() {
       setAssignments([]);
       setBulkPreview(null);
       setStep(1);
-      const updatedPlaylists = await api.getPlaylists();
-      setPlaylists(updatedPlaylists);
     } catch (requestError) {
       setError(
         "Operazione interrotta: le playlist già completate sono state mantenute. Puoi riprovare senza creare doppioni. " +
@@ -615,6 +617,7 @@ export default function App() {
     setSourceIds([]);
     setArtistIds([]);
     setArtists([]);
+    setAssignments([]);
     setBulkPreview(null);
     setStep(1);
     setNotice("");
