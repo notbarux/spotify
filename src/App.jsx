@@ -939,11 +939,7 @@ export default function App() {
                       if (index === 2 && assignments.length) setStep(3);
                     }}
                   >
-                    {index === 2 ? (
-                      <span className="step-index">
-                        {step > index + 1 ? <Check size={14} /> : number}
-                      </span>
-                    ) : (
+                    {index !== 2 && (
                       <span className="step-count-pill">
                         {index === 0
                           ? `${sourceIds.length} selezionate`
@@ -1070,8 +1066,7 @@ export default function App() {
                     <p>Gli artisti vengono raccolti dai brani delle playlist selezionate.</p>
                   </div>
                 </div>
-                <div className="panel-top-actions">
-                  <button className="secondary-button" onClick={() => setStep(1)}>Indietro</button>
+                <div className="panel-top-actions panel-actions-end">
                   <button
                     className="primary-button"
                     disabled={!artistIds.length || loadingArtists}
@@ -1140,16 +1135,7 @@ export default function App() {
                   </div>
                   <span className="count-pill">{assignments.length} abbinamenti</span>
                 </div>
-                <div className="panel-top-actions">
-                  <button
-                    className="secondary-button"
-                    onClick={() => {
-                      setBulkPreview(null);
-                      setStep(2);
-                    }}
-                  >
-                    Indietro
-                  </button>
+                <div className="panel-top-actions panel-actions-end">
                   <div className="bulk-actions">
                     <button
                       className="primary-button"
