@@ -43,7 +43,7 @@ export function getSpotifyConfig() {
     // The static build publishes docs/callback/index.html as this route.
     redirectUri:
       import.meta.env.VITE_SPOTIFY_REDIRECT_URI?.trim() ||
-      window.location.origin + "/callback/",
+      window.location.origin + "/callback",
   };
 }
 
