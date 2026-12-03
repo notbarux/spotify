@@ -40,6 +40,128 @@ function getStoredSession() {
   }
 }
 
+const ARTIST_CACHE_PREFIX = "spotify-tools-artists-cache:v1:";
+const ARTIST_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const pendingArtistRequests = new Map();
+
+function normalizeArtists(artists) {
+  const artistsById = new Map();
+
+  (Array.isArray(artists) ? artists : []).forEach((artist) => {
+    if (
+      typeof artist?.id !== "string" ||
+      !artist.id ||
+      typeof artist?.name !== "string" ||
+      !artist.name.trim() ||
+      artistsById.has(artist.id)
+    ) {
+      return;
+    }
+
+    // Store only stable metadata; Spotify image URLs may expire.
+    artistsById.set(artist.id, { id: artist.id, name: artist.name });
+  });
+
+  return [...artistsById.values()].sort((a, b) =>
+    a.name.localeCompare(b.name, "it")
+  );
+}
+
+function readCachedPlaylistArtists(userId, playlist) {
+  if (!userId || !playlist?.id || !playlist.snapshot_id) return null;
+
+  try {
+    const storageKey = ARTIST_CACHE_PREFIX + userId;
+    const cache = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    const entry = cache?.[playlist.id];
+    const isFresh =
+      Number.isFinite(entry?.cachedAt) &&
+      Date.now() - entry.cachedAt < ARTIST_CACHE_TTL_MS;
+    const sameSnapshot = entry?.snapshotId === playlist.snapshot_id;
+
+    if (isFresh && sameSnapshot && Array.isArray(entry.artists)) {
+      return normalizeArtists(entry.artists);
+    }
+
+    if (entry) {
+      delete cache[playlist.id];
+      localStorage.setItem(storageKey, JSON.stringify(cache));
+    }
+  } catch {
+    // Storage may be unavailable or full; fall back to Spotify.
+  }
+
+  return null;
+}
+
+function writeCachedPlaylistArtists(userId, playlist, artists) {
+  if (!userId || !playlist?.id || !playlist.snapshot_id) return;
+
+  try {
+    const storageKey = ARTIST_CACHE_PREFIX + userId;
+    const cache = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    const now = Date.now();
+
+    Object.keys(cache).forEach((playlistId) => {
+      const entry = cache[playlistId];
+      if (
+        !Number.isFinite(entry?.cachedAt) ||
+        now - entry.cachedAt >= ARTIST_CACHE_TTL_MS
+      ) {
+        delete cache[playlistId];
+      }
+    });
+
+    cache[playlist.id] = {
+      snapshotId: playlist.snapshot_id,
+      cachedAt: now,
+      artists: normalizeArtists(artists),
+    };
+    localStorage.setItem(storageKey, JSON.stringify(cache));
+  } catch {
+    // A failed cache write must never block the playlist workflow.
+  }
+}
+
+async function getPlaylistArtists(api, userId, playlist) {
+  const cachedArtists = readCachedPlaylistArtists(userId, playlist);
+  if (cachedArtists) return cachedArtists;
+
+  const requestKey = [
+    userId,
+    playlist.id,
+    playlist.snapshot_id || "no-snapshot",
+  ].join(":");
+  const pendingRequest = pendingArtistRequests.get(requestKey);
+  if (pendingRequest) return pendingRequest;
+
+  const request = (async () => {
+    const playlistItems = await api.getPlaylistItems(playlist.id);
+    const artistsById = new Map();
+
+    playlistItems.forEach((playlistItem) => {
+      getArtistsFromPlaylistItem(playlistItem).forEach((artist) => {
+        if (artist?.id && !artistsById.has(artist.id)) {
+          artistsById.set(artist.id, artist);
+        }
+      });
+    });
+
+    const artists = normalizeArtists([...artistsById.values()]);
+    writeCachedPlaylistArtists(userId, playlist, artists);
+    return artists;
+  })();
+
+  pendingArtistRequests.set(requestKey, request);
+  try {
+    return await request;
+  } finally {
+    if (pendingArtistRequests.get(requestKey) === request) {
+      pendingArtistRequests.delete(requestKey);
+    }
+  }
+}
+
 function Cover({ images, label, small = false }) {
   const image = images?.[0]?.url;
   return (
@@ -146,7 +268,7 @@ export default function App() {
   }, [api, loadAccount]);
 
   useEffect(() => {
-    if (!api || sourceIds.length === 0) {
+    if (!api || !user?.id || sourceIds.length === 0) {
       setArtists([]);
       setArtistIds([]);
       setPreview(null);
@@ -159,22 +281,17 @@ export default function App() {
 
     (async () => {
       try {
-        const itemPages = await Promise.all(
-          sourceIds.map((id) => api.getPlaylistItems(id))
-        );
-        const artistsById = new Map();
+        const selectedPlaylists = sourceIds
+          .map((id) => ownedPlaylists.find((playlist) => playlist.id === id))
+          .filter(Boolean);
 
-        itemPages.flat().forEach((playlistItem) => {
-          getArtistsFromPlaylistItem(playlistItem).forEach((artist) => {
-            if (artist?.id && !artistsById.has(artist.id)) {
-              artistsById.set(artist.id, artist);
-            }
-          });
-        });
-
-        const nextArtists = [...artistsById.values()].sort((a, b) =>
-          a.name.localeCompare(b.name, "it")
+        const playlistArtists = await Promise.all(
+          selectedPlaylists.map((playlist) =>
+            getPlaylistArtists(api, user.id, playlist)
+          )
         );
+        const nextArtists = normalizeArtists(playlistArtists.flat());
+
         if (!cancelled) {
           setArtists(nextArtists);
           setArtistIds((current) =>
@@ -191,7 +308,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [api, sourceIds]);
+  }, [api, sourceIds, ownedPlaylists, user?.id]);
 
   function toggleSource(id) {
     setSourceIds((current) =>
@@ -236,9 +353,9 @@ export default function App() {
           .map((track) => track.uri)
       );
       const seen = new Set(targetUris);
+      const alreadyInTargetUris = new Set();
       const tracks = [];
       let skippedItems = 0;
-      let alreadyInTarget = 0;
 
       sourcePages.flat().forEach((playlistItem) => {
         const track = getTrackFromPlaylistItem(playlistItem);
@@ -253,7 +370,7 @@ export default function App() {
         if (!matchesArtist) return;
 
         if (seen.has(track.uri)) {
-          if (!targetUris.has(track.uri)) alreadyInTarget += 1;
+          if (targetUris.has(track.uri)) alreadyInTargetUris.add(track.uri);
           return;
         }
 
@@ -262,7 +379,12 @@ export default function App() {
       });
 
       const target = ownedPlaylists.find((playlist) => playlist.id === targetId);
-      setPreview({ tracks, target, skippedItems, alreadyInTarget });
+      setPreview({
+        tracks,
+        target,
+        skippedItems,
+        alreadyInTarget: alreadyInTargetUris.size,
+      });
       setStep(3);
     } catch (requestError) {
       setError(requestError.message);
