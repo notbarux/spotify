@@ -564,14 +564,24 @@ code { font-family: var(--mono); color: #75e697; }
   align-self: start;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   margin-top: 24px;
+  padding: 0;
+  line-height: 0;
+  appearance: none;
   border: 1px solid #a34c43;
   border-radius: 8px;
   background: #2a1e1c;
   color: #ff9a8f;
   transition: color .16s, border-color .16s, background .16s, box-shadow .16s;
+}
+.assignment-remove svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
 }
 .assignment-remove:hover {
   color: #fff0ee;
