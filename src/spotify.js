@@ -40,8 +40,8 @@ function clearOAuthParams() {
 export function getSpotifyConfig() {
   return {
     clientId: import.meta.env.VITE_SPOTIFY_CLIENT_ID?.trim() || "",
-    // OAuth returns to the app root; no dedicated callback route is needed.
-    redirectUri: window.location.origin + "/",
+    // OAuth returns to the app root without a trailing slash; no callback route is needed.
+    redirectUri: window.location.origin,
   };
 }
 
