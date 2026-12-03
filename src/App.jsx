@@ -1000,22 +1000,20 @@ export default function App() {
 
             {step === 1 && (
               <section className="workflow-panel">
-                <div className="panel-heading">
-                  <div>
-                    <div className="panel-title-row">
-                      <h2>Scegli le playlist sorgente</h2>
-                      <div className="panel-heading-actions">
-                        <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
-                        <button
-                          className="primary-button"
-                          disabled={!sourceIds.length || loadingAccount}
-                          onClick={() => setStep(2)}
-                        >
-                          Scegli gli artisti <ArrowRight size={16} />
-                        </button>
-                      </div>
-                    </div>
+                <div className="panel-heading panel-heading-split">
+                  <div className="panel-heading-copy">
+                    <h2>Scegli le playlist sorgente</h2>
                     <p>Seleziona una o più playlist di tua proprietà da cui leggere i brani.</p>
+                  </div>
+                  <div className="panel-heading-actions">
+                    <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
+                    <button
+                      className="primary-button"
+                      disabled={!sourceIds.length || loadingAccount}
+                      onClick={() => setStep(2)}
+                    >
+                      Scegli gli artisti <ArrowRight size={16} />
+                    </button>
                   </div>
                 </div>
 
@@ -1050,19 +1048,19 @@ export default function App() {
 
             {step === 2 && (
               <section className="workflow-panel">
-                <div className="panel-heading">
-                  <div>
-                    <div className="panel-title-row">
-                      <h2>Quali artisti vuoi ascoltare?</h2>
-                      <button
-                        className="primary-button panel-heading-action"
-                        disabled={!artistIds.length || loadingArtists}
-                        onClick={openAssignments}
-                      >
-                        Configura abbinamenti <ArrowRight size={16} />
-                      </button>
-                    </div>
+                <div className="panel-heading panel-heading-split">
+                  <div className="panel-heading-copy">
+                    <h2>Quali artisti vuoi ascoltare?</h2>
                     <p>Gli artisti vengono raccolti dai brani delle playlist selezionate.</p>
+                  </div>
+                  <div className="panel-heading-actions">
+                    <button
+                      className="primary-button"
+                      disabled={!artistIds.length || loadingArtists}
+                      onClick={openAssignments}
+                    >
+                      Configura abbinamenti <ArrowRight size={16} />
+                    </button>
                   </div>
                 </div>
 
@@ -1117,36 +1115,34 @@ export default function App() {
 
             {step === 3 && (
               <section className="workflow-panel">
-                <div className="panel-heading">
-                  <div>
-                    <div className="panel-title-row">
-                      <h2>Abbina artisti e playlist</h2>
-                      <div className="bulk-actions panel-heading-actions">
-                        <button
-                          className="primary-button"
-                          disabled={!assignmentsReady || loadingArtists || adding}
-                          onClick={createBulkPreview}
-                        >
-                          {loadingArtists ? <LoaderCircle className="spin" size={16} /> : "Genera tutte le anteprime"}
-                        </button>
-                        {bulkPreview && (
-                          <button
-                            className="primary-button spotify-button"
-                            disabled={
-                              adding ||
-                              bulkPreview.targets.every(
-                                (target) => target.added || target.tracks.length === 0
-                              )
-                            }
-                            onClick={addBulkTracks}
-                          >
-                            {adding ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
-                            Aggiungi tutto
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                <div className="panel-heading panel-heading-split">
+                  <div className="panel-heading-copy">
+                    <h2>Abbina artisti e playlist</h2>
                     <p>Crea un abbinamento per ogni artista e playlist di destinazione. Puoi gestirne anche 10 o 20 insieme.</p>
+                  </div>
+                  <div className="bulk-actions panel-heading-actions">
+                    <button
+                      className="primary-button"
+                      disabled={!assignmentsReady || loadingArtists || adding}
+                      onClick={createBulkPreview}
+                    >
+                      {loadingArtists ? <LoaderCircle className="spin" size={16} /> : "Genera tutte le anteprime"}
+                    </button>
+                    {bulkPreview && (
+                      <button
+                        className="primary-button spotify-button"
+                        disabled={
+                          adding ||
+                          bulkPreview.targets.every(
+                            (target) => target.added || target.tracks.length === 0
+                          )
+                        }
+                        onClick={addBulkTracks}
+                      >
+                        {adding ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
+                        Aggiungi tutto
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1185,8 +1181,9 @@ export default function App() {
                         className={"assignment-row" + (isDuplicate ? " assignment-row-invalid" : "")}
                         key={assignment.id}
                       >
-                        <div className="assignment-index">{String(index + 1).padStart(2, "0")}</div>
-                        <div className="assignment-fields">
+                        <div className="assignment-control-row">
+                          <div className="assignment-index">{String(index + 1).padStart(2, "0")}</div>
+                          <div className="assignment-fields">
                           <div>
                             <label className="field-label" htmlFor={"artist-" + assignment.id}>ARTISTA</label>
                             <div className="target-select-wrap">
@@ -1224,15 +1221,16 @@ export default function App() {
                             </div>
                           </div>
                         </div>
-                        <button
-                          className="assignment-remove"
-                          type="button"
-                          title="Rimuovi abbinamento"
-                          aria-label={"Rimuovi abbinamento " + (index + 1)}
-                          onClick={() => removeAssignment(assignment.id)}
-                        >
-                          <X size={16} />
-                        </button>
+                          <button
+                            className="assignment-remove"
+                            type="button"
+                            title="Rimuovi abbinamento"
+                            aria-label={"Rimuovi abbinamento " + (index + 1)}
+                            onClick={() => removeAssignment(assignment.id)}
+                          >
+                            <X size={16} />
+                          </button>
+                        </div>
 
                         {isDuplicate && (
                           <p className="assignment-warning">

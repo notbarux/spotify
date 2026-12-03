@@ -323,7 +323,7 @@ code { font-family: var(--mono); color: #75e697; }
 .cover-small { width: 40px; height: 40px; }
 .playlist-meta { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .playlist-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 800; }
-.playlist-meta span { color: #9ca89f; font-size: 10px; }
+.playlist-meta span { color: #c1ccc4; font-size: 11px; font-weight: 500; }
 .select-check, .artist-check {
   margin-left: auto;
   width: 20px;
@@ -523,37 +523,50 @@ code { font-family: var(--mono); color: #75e697; }
 .bulk-toolbar p { margin: 5px 0 0; color: #a0aca4; font-size: 10px; line-height: 1.6; }
 .assignment-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .assignment-row {
-  display: grid;
-  grid-template-columns: 29px minmax(0, 1fr) 30px;
-  align-items: start;
-  gap: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
   padding: 13px;
   border: 1px solid #39463d;
   border-radius: 13px;
   background: #1a211c;
   transition: border-color .15s, box-shadow .15s;
 }
+.assignment-control-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 11px;
+}
 .assignment-row:hover { border-color: #4a7454; box-shadow: 0 3px 12px rgba(0, 0, 0, .28); }
 .assignment-row-invalid { border-color: #995247; background: #2b2220; }
 .assignment-index {
-  align-self: center;
+  align-self: start;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  margin-top: 24px;
   border-radius: 8px;
   background: #254a30;
   color: #7be69a;
   font: 10px var(--mono);
 }
-.assignment-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.assignment-fields .field-label { margin-bottom: 7px; }
+.assignment-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  min-width: 0;
+}
+.assignment-fields .field-label { margin-bottom: 7px; line-height: 1; }
 .assignment-remove {
-  align-self: center;
+  align-self: start;
   display: grid;
   place-items: center;
-  width: 29px;
-  height: 29px;
+  width: 28px;
+  height: 28px;
+  margin-top: 24px;
   border: 1px solid #a34c43;
   border-radius: 8px;
   background: #2a1e1c;
@@ -566,8 +579,8 @@ code { font-family: var(--mono); color: #75e697; }
   background: #3a2421;
   box-shadow: 0 0 0 2px rgba(255, 107, 93, .12);
 }
-.assignment-warning { grid-column: 2 / -1; color: #ff8e7c; font-size: 10px; margin: 0; }
-.assignment-preview { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 5px; padding-top: 9px; border-top: 1px solid #303a33; }
+.assignment-warning { color: #ff8e7c; font-size: 10px; margin: 0 39px; }
+.assignment-preview { display: flex; flex-direction: column; gap: 5px; margin: 0 39px; padding-top: 9px; border-top: 1px solid #303a33; }
 .assignment-preview > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 9px; }
 .assignment-preview strong { color: #73e394; font-size: 11px; }
 .assignment-preview span, .assignment-preview p { color: #98a59c; font-size: 10px; margin: 0; line-height: 1.55; }
@@ -590,6 +603,17 @@ code { font-family: var(--mono); color: #75e697; }
 .bulk-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; }
 
 @media (max-width: 760px) {
+  .panel-heading-split {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .panel-heading-split .panel-heading-actions {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
   .topbar { min-height: 66px; padding: 0 18px; }
   .topbar-meta { gap: 9px; font-size: 8px; letter-spacing: .35px; }
   .app-version { font-size: 9px; }
@@ -697,3 +721,25 @@ input, select, textarea { color-scheme: dark; }
   flex: none;
 }
 .panel-heading-actions .list-count { white-space: nowrap; }
+
+
+/* Consistent two-sided, vertically centered headers for workflow panels. */
+.panel-heading-split {
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.panel-heading-copy {
+  flex: 1;
+  min-width: 0;
+}
+.panel-heading-copy h2 { margin: 0 0 6px; }
+.panel-heading-copy p { margin: 0; }
+.panel-heading-split .panel-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex: none;
+  margin-left: auto;
+}
