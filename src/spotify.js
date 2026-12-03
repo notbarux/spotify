@@ -11,8 +11,8 @@ let spotifyCallbackPromise = null;
 
 function base64Url(bytes) {
   return btoa(String.fromCharCode(...bytes))
-    .replace(/\\+/g, "-")
-    .replace(/\\//g, "_")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
     .replace(/=+$/, "");
 }
 
@@ -43,12 +43,14 @@ export function getSpotifyConfig() {
     // The static build publishes docs/callback/index.html as this route.
     redirectUri:
       import.meta.env.VITE_SPOTIFY_REDIRECT_URI?.trim() ||
-      `${window.location.origin}/callback/`,
+      window.location.origin + "/callback/",
   };
 }
 
 export async function beginSpotifyLogin() {
-  const { clientId, redirectUri } = getSpotifyConfig();
+  const config = getSpotifyConfig();
+  const clientId = config.clientId;
+  const redirectUri = config.redirectUri;
   if (!clientId) {
     throw new Error("Configura VITE_SPOTIFY_CLIENT_ID prima di accedere.");
   }
@@ -69,7 +71,9 @@ export async function beginSpotifyLogin() {
     !(callbackUrl.protocol === "http:" &&
       (callbackUrl.hostname === "127.0.0.1" || callbackUrl.hostname === "[::1]"))
   ) {
-    throw new Error("La Redirect URI deve usare HTTPS (HTTP è consentito solo per 127.0.0.1 in locale).");
+    throw new Error(
+      "La Redirect URI deve usare HTTPS (HTTP è consentito solo per 127.0.0.1 in locale)."
+    );
   }
 
   const verifier = randomVerifier();
@@ -89,7 +93,7 @@ export async function beginSpotifyLogin() {
     state,
   });
 
-  window.location.assign(`${AUTH_BASE}/authorize?${params.toString()}`);
+  window.location.assign(AUTH_BASE + "/authorize?" + params.toString());
 }
 
 async function finishSpotifyLogin() {
@@ -109,7 +113,7 @@ async function finishSpotifyLogin() {
     throw new Error(
       oauthError === "access_denied"
         ? "Accesso Spotify annullato."
-        : description || `Autorizzazione Spotify non riuscita: ${oauthError}`
+        : description || "Autorizzazione Spotify non riuscita: " + oauthError
     );
   }
 
@@ -124,7 +128,10 @@ async function finishSpotifyLogin() {
   }
 
   const verifier = sessionStorage.getItem("spotify_pkce_verifier");
-  const { clientId, redirectUri } = getSpotifyConfig();
+  const config = getSpotifyConfig();
+  const clientId = config.clientId;
+  const redirectUri = config.redirectUri;
+
   if (!verifier || !clientId) {
     sessionStorage.removeItem("spotify_pkce_verifier");
     sessionStorage.removeItem("spotify_oauth_state");
@@ -136,7 +143,7 @@ async function finishSpotifyLogin() {
   let response;
   let payload;
   try {
-    response = await fetch(`${AUTH_BASE}/api/token`, {
+    response = await fetch(AUTH_BASE + "/api/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -152,7 +159,7 @@ async function finishSpotifyLogin() {
     sessionStorage.removeItem("spotify_pkce_verifier");
     sessionStorage.removeItem("spotify_oauth_state");
     throw new Error(
-      `Impossibile contattare Spotify per completare il login: ${error.message}`
+      "Impossibile contattare Spotify per completare il login: " + error.message
     );
   }
 
@@ -163,7 +170,9 @@ async function finishSpotifyLogin() {
     throw new Error(
       payload.error_description ||
       payload.error?.message ||
-      `Spotify non ha accettato il token exchange (HTTP ${response.status}). Controlla che la Redirect URI sia identica a quella usata nella richiesta di autorizzazione.`
+      "Spotify non ha accettato il token exchange (HTTP " +
+        response.status +
+        "). Controlla che la Redirect URI sia identica a quella usata nella richiesta di autorizzazione."
     );
   }
 
@@ -186,12 +195,12 @@ export function completeSpotifyLogin() {
 }
 
 export async function refreshSpotifyToken(refreshToken) {
-  const { clientId } = getSpotifyConfig();
-  const response = await fetch(`${AUTH_BASE}/api/token`, {
+  const config = getSpotifyConfig();
+  const response = await fetch(AUTH_BASE + "/api/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: clientId,
+      client_id: config.clientId,
       grant_type: "refresh_token",
       refresh_token: refreshToken,
     }),
@@ -218,11 +227,11 @@ export class SpotifyApi {
 
   async request(path, options = {}) {
     const accessToken = await this.getAccessToken();
-    const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
+    const url = path.startsWith("http") ? path : API_BASE + path;
     const response = await fetch(url, {
       ...options,
       headers: {
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: "Bearer " + accessToken,
         "Content-Type": "application/json",
         ...options.headers,
       },
@@ -235,14 +244,14 @@ export class SpotifyApi {
       const message =
         payload.error?.message ||
         payload.error_description ||
-        `Spotify API: richiesta non riuscita (${response.status}).`;
+        "Spotify API: richiesta non riuscita (" + response.status + ").";
       throw new Error(message);
     }
     return payload;
   }
 
   async getAll(path) {
-    let nextUrl = path.startsWith("http") ? path : `${API_BASE}${path}`;
+    let nextUrl = path.startsWith("http") ? path : API_BASE + path;
     const items = [];
 
     while (nextUrl) {
@@ -263,14 +272,15 @@ export class SpotifyApi {
 
   getPlaylistItems(playlistId) {
     return this.getAll(
-      `/playlists/${encodeURIComponent(playlistId)}/items?limit=50&additional_types=track`
+      "/playlists/" + encodeURIComponent(playlistId) +
+      "/items?limit=50&additional_types=track"
     );
   }
 
   async addItemsToPlaylist(playlistId, uris) {
     for (let index = 0; index < uris.length; index += 100) {
       await this.request(
-        `/playlists/${encodeURIComponent(playlistId)}/items`,
+        "/playlists/" + encodeURIComponent(playlistId) + "/items",
         {
           method: "POST",
           body: JSON.stringify({ uris: uris.slice(index, index + 100) }),
