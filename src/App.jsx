@@ -848,8 +848,17 @@ export default function App() {
           <span>spotify<span className="brand-muted">tools</span></span>
         </a>
         <div className="topbar-right">
-          <span className="status-dot" />
-          <span className="topbar-caption">Uno spazio per le tue playlist</span>
+          <div className="topbar-meta">
+            <span className="app-version">v{packageJson.version}</span>
+            <a
+              className="api-reference"
+              href="https://developer.spotify.com/documentation/web-api"
+              target="_blank"
+              rel="noreferrer"
+            >
+              API reference <ExternalLink size={12} />
+            </a>
+          </div>
           {user && (
             <div className="account-chip">
               {user.images?.[0]?.url ? (
@@ -1350,12 +1359,6 @@ export default function App() {
         )}
       </main>
 
-      <footer className="site-footer">
-        <span>CREATED FOR YOUR LIBRARY · v{packageJson.version}</span>
-        <a href="https://developer.spotify.com/documentation/web-api" target="_blank" rel="noreferrer">
-          Spotify Web API <ExternalLink size={12} />
-        </a>
-      </footer>
     </div>
   );
 }

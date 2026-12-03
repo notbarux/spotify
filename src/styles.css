@@ -530,7 +530,10 @@ code { font-family: var(--mono); color: #75e697; }
 
 @media (max-width: 760px) {
   .topbar { min-height: 66px; padding: 0 18px; }
-  .topbar-caption { display: none; }
+  .topbar-meta { gap: 9px; }
+  .app-version { padding: 4px 6px; font-size: 9px; }
+  .api-reference { font-size: 10px; }
+  .account-chip { margin-left: 0; }
   .account-chip { margin-left: 5px; }
   main { width: min(100% - 30px, 1120px); }
   .page-heading { margin: 42px 0 25px; }
@@ -578,7 +581,6 @@ code { font-family: var(--mono); color: #75e697; }
   .bulk-target-row { grid-template-columns: minmax(0, 1fr) auto; }
   .bulk-target-row > span:last-child { grid-column: 1 / -1; }
   .summary-arrow { transform: rotate(90deg); }
-  .site-footer { padding: 0 14px; }
   .panel-top-actions { top: 6px; }
 }
 
