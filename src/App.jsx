@@ -620,7 +620,7 @@ export default function App() {
 
     const configuration = {
       format: "spotify-tools-config",
-      schemaVersion: 1,
+      schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       spotifyUserId: user.id,
       sourcePlaylists: sourcePlaylists.map((playlist) => ({
@@ -631,6 +631,10 @@ export default function App() {
         const artist = artists.find((item) => item.id === assignment.artistId);
         const target = ownedPlaylists.find((item) => item.id === assignment.targetId);
         return {
+          sourcePlaylists: sourcePlaylists.map((playlist) => ({
+            id: playlist.id,
+            name: playlist.name,
+          })),
           artist: { id: artist.id, name: artist.name },
           targetPlaylist: { id: target.id, name: target.name },
         };
@@ -679,9 +683,10 @@ export default function App() {
       const configuration = JSON.parse(await file.text());
       if (
         configuration?.format !== "spotify-tools-config" ||
-        configuration?.schemaVersion !== 1 ||
-        !Array.isArray(configuration.sourcePlaylists) ||
-        !Array.isArray(configuration.assignments)
+        ![1, 2].includes(configuration?.schemaVersion) ||
+        !Array.isArray(configuration.assignments) ||
+        (!Array.isArray(configuration.sourcePlaylists) &&
+          !configuration.assignments.some((entry) => Array.isArray(entry?.sourcePlaylists)))
       ) {
         throw new Error("Formato non riconosciuto o versione della configurazione non supportata.");
       }
@@ -692,9 +697,17 @@ export default function App() {
         throw new Error("La configurazione contiene un numero eccessivo di elementi.");
       }
 
+      const configuredSources = [
+        ...(Array.isArray(configuration.sourcePlaylists)
+          ? configuration.sourcePlaylists
+          : []),
+        ...configuration.assignments.flatMap((entry) =>
+          Array.isArray(entry?.sourcePlaylists) ? entry.sourcePlaylists : []
+        ),
+      ];
       const sourceIdsFromFile = [
         ...new Set(
-          configuration.sourcePlaylists
+          configuredSources
             .map((playlist) => playlist?.id)
             .filter((id) => typeof id === "string" && id.length > 0)
         ),
