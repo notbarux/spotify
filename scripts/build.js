@@ -27,13 +27,13 @@ async function readOptional(filePath) {
 }
 
 function incrementPatch(version) {
-  const match = /^(\\d+)\\.(\\d+)\\.(\\d+)$/.exec(version);
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
   if (!match) {
     throw new Error(
-      `Versione "${version}" non valida: è richiesto il formato MAJOR.MINOR.PATCH senza prerelease.`
+      'Versione "' + version + '" non valida: è richiesto il formato MAJOR.MINOR.PATCH senza prerelease.'
     );
   }
-  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
+  return match[1] + "." + match[2] + "." + (Number(match[3]) + 1);
 }
 
 async function main() {
@@ -62,7 +62,7 @@ async function main() {
   const cnameContents = await readOptional(cnamePath);
 
   packageJson.version = newVersion;
-  await writeFile(packagePath, `${JSON.stringify(packageJson, null, 2)}\\n`);
+  await writeFile(packagePath, JSON.stringify(packageJson, null, 2) + "\n");
 
   if (originalLockText !== null) {
     const lockJson = JSON.parse(originalLockText);
@@ -70,11 +70,11 @@ async function main() {
     if (lockJson.packages?.[""]) {
       lockJson.packages[""].version = newVersion;
     }
-    await writeFile(lockPath, `${JSON.stringify(lockJson, null, 2)}\\n`);
+    await writeFile(lockPath, JSON.stringify(lockJson, null, 2) + "\n");
   }
 
   try {
-    console.log(`\\nBuilding spotify-tools v${newVersion}…\\n`);
+    console.log("\nBuilding spotify-tools v" + newVersion + "…\n");
     await viteBuild();
 
     // Vite empties docs/ before writing the new build. Keep a local CNAME
@@ -100,20 +100,20 @@ async function main() {
   git(["add", "--", ...stagePaths]);
 
   const staged = git(["diff", "--cached", "--name-only"], { silent: true })
-    .split(/\\r?\\n/)
+    .split(/\r?\n/)
     .filter(Boolean);
   if (staged.includes("docs/CNAME")) {
     throw new Error("docs/CNAME è stato incluso per errore nel commit: push annullato.");
   }
 
-  const commitMessage = `chore: new build for v${newVersion}`;
+  const commitMessage = "chore: new build for v" + newVersion;
   git(["commit", "-m", commitMessage]);
   git(["push", "origin", "main"]);
 
-  console.log(`\\nBuild v${newVersion} completata e pushata su origin/main.`);
+  console.log("\nBuild v" + newVersion + " completata e pushata su origin/main.");
 }
 
 main().catch((error) => {
-  console.error(`\\nBuild non completata: ${error.message}`);
+  console.error("\nBuild non completata: " + error.message);
   process.exitCode = 1;
 });
