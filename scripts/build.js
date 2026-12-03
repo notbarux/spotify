@@ -42,18 +42,24 @@ async function main() {
     throw new Error('La build con commit automatico può essere eseguita solo sul branch "main".');
   }
 
-  // npm install may create an untracked package-lock.json. That file is
-  // handled below; all other local changes must be committed or stashed.
+  // CNAME is tracked: discard any local or staged edit before doing anything else.
+  git(["restore", "--source=HEAD", "--staged", "--worktree", "--", "docs/CNAME"]);
+  const cnameContents = git(["show", "HEAD:docs/CNAME"], { silent: true });
+
+  // npm install may create an untracked package-lock.json; handle it below.
+  // All other local changes must be committed or stashed.
   const statusLines = git(
     ["status", "--porcelain", "--untracked-files=all"],
     { silent: true }
   )
     .split(/\r?\n/)
     .filter(Boolean);
+
   const unexpectedChanges = statusLines.filter((line) => {
     const filePath = line.slice(3).replace(/^"|"$/g, "");
     return filePath !== "package-lock.json";
   });
+
   if (unexpectedChanges.length) {
     throw new Error(
       "Working tree non pulito. Fai commit o stash delle altre modifiche prima di eseguire npm run build."
@@ -67,7 +73,6 @@ async function main() {
   const newVersion = incrementPatch(packageJson.version);
 
   const originalLockText = await readOptional(lockPath);
-  const cnameContents = await readOptional(cnamePath);
 
   packageJson.version = newVersion;
   await writeFile(packagePath, JSON.stringify(packageJson, null, 2) + "\n");
@@ -85,34 +90,30 @@ async function main() {
     console.log("\nBuilding spotify-tools v" + newVersion + "…\n");
     await viteBuild();
 
-    // Vite empties docs/ before writing the new build. Keep a local CNAME
-    // file intact, but .gitignore prevents it from being committed.
-    if (cnameContents !== null) {
-      await mkdir(docsPath, { recursive: true });
-      await writeFile(cnamePath, cnameContents);
-    }
+    // Vite empties docs/ on each build; restore the tracked CNAME exactly as in HEAD.
+    await mkdir(docsPath, { recursive: true });
+    await writeFile(cnamePath, cnameContents);
   } catch (error) {
     await writeFile(packagePath, originalPackageText);
     if (originalLockText !== null) {
       await writeFile(lockPath, originalLockText);
     }
-    if (cnameContents !== null) {
-      await mkdir(docsPath, { recursive: true });
-      await writeFile(cnamePath, cnameContents);
-    }
+    await mkdir(docsPath, { recursive: true });
+    await writeFile(cnamePath, cnameContents);
     throw error;
   }
-
-  // Also untrack CNAME in older local clones without deleting the local file.
-  git(["rm", "--cached", "--ignore-unmatch", "--", "docs/CNAME"]);
 
   const stagePaths = ["package.json", "docs/"];
   if (originalLockText !== null) stagePaths.splice(1, 0, "package-lock.json");
   git(["add", "--", ...stagePaths]);
 
+  // Make sure CNAME is neither changed in the worktree nor included in the commit.
+  git(["restore", "--source=HEAD", "--staged", "--worktree", "--", "docs/CNAME"]);
+
   const staged = git(["diff", "--cached", "--name-only"], { silent: true })
     .split(/\r?\n/)
     .filter(Boolean);
+
   if (staged.includes("docs/CNAME")) {
     throw new Error("docs/CNAME è stato incluso per errore nel commit: push annullato.");
   }

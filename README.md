@@ -47,10 +47,10 @@ La Redirect URI configurata su Spotify deve coincidere esattamente con quella us
 Il comando `npm run build` esegue l'intero processo:
 
 1. Verifica che il branch corrente sia `main`, che il working tree sia pulito e che esista il remote `origin`.
-2. Incrementa automaticamente **solo la patch** della versione in `package.json` (esempio: `0.1.0` → `0.1.1`).
-3. Esegue la build Vite dentro `docs/`.
-4. Aggiunge `package.json`, l'eventuale `package-lock.json` e il contenuto generato in `docs/` all'indice Git.
-5. Crea il commit `chore: new build for v<versione>`.
+2. Scarta eventuali modifiche locali o staged a `docs/CNAME`, ripristinandolo alla versione committata su `main`.
+3. Incrementa automaticamente **solo la patch** della versione in `package.json` (esempio: `0.1.0` → `0.1.1`).
+4. Esegue la build Vite dentro `docs/`.
+5. Crea il commit `chore: new build for v<versione>`, includendo la versione e gli asset generati ma non `docs/CNAME`.
 6. Esegue `git push origin main`.
 
 Esempio di esecuzione:
@@ -59,15 +59,17 @@ Esempio di esecuzione:
 npm run build
 ```
 
-Il comando fa commit e push automaticamente: eseguilo solo quando vuoi pubblicare una nuova build. Richiede Git configurato con credenziali e permessi di push su `main`; eseguilo dalla root del repository con working tree pulito.
+Il comando fa commit e push automaticamente: eseguilo solo quando vuoi pubblicare una nuova build. Richiede Git configurato con credenziali e permessi di push su `main`; eseguilo dalla root del repository. Tutte le modifiche locali diverse da `docs/CNAME` e dall'eventuale `package-lock.json` devono essere committate o messe in stash prima della build.
 
 La cartella `docs/` è l'output pubblicabile. In **Settings → Pages**, configura **Deploy from a branch**, branch `main`, directory `/docs`. La build è manuale; GitHub Pages pubblicherà i contenuti della directory configurata quando il branch viene aggiornato.
 
 ## CNAME
 
-`docs/CNAME` è escluso da Git tramite `.gitignore` e non viene incluso nei commit automatici. Lo script lo conserva localmente durante la build anche se Vite svuota `docs/`. Dopo aver aggiornato il repository, ricrea localmente `docs/CNAME` con il dominio personalizzato, se necessario.
+`docs/CNAME` resta un file versionato nella repository e contiene il dominio personalizzato `spotify.barux.dev`. Vite svuota `docs/` durante la build, quindi lo script ripristina il contenuto di `docs/CNAME` dalla versione presente in `HEAD`.
 
-Il dominio personalizzato configurato per questo progetto è `spotify.barux.dev`. La build usa `base: "/"`, perché il sito viene servito dalla root del dominio personalizzato.
+Il file viene escluso dal commit automatico della build: eventuali modifiche locali o staged a `docs/CNAME` vengono scartate, e il file rimane identico alla versione già presente su `main`.
+
+La build usa `base: "/"`, perché il sito viene servito dalla root del dominio personalizzato.
 
 ## Note Spotify
 

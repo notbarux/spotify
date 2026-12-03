@@ -153,5 +153,3 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
-# Custom domain file is managed locally / via GitHub Pages settings
-/docs/CNAME
