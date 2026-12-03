@@ -40,10 +40,8 @@ function clearOAuthParams() {
 export function getSpotifyConfig() {
   return {
     clientId: import.meta.env.VITE_SPOTIFY_CLIENT_ID?.trim() || "",
-    // The static build publishes docs/callback/index.html as this route.
-    redirectUri:
-      import.meta.env.VITE_SPOTIFY_REDIRECT_URI?.trim() ||
-      window.location.origin + "/callback",
+    // OAuth returns to the app root; no dedicated callback route is needed.
+    redirectUri: window.location.origin + "/",
   };
 }
 
@@ -59,7 +57,7 @@ export async function beginSpotifyLogin() {
   try {
     callbackUrl = new URL(redirectUri);
   } catch {
-    throw new Error("VITE_SPOTIFY_REDIRECT_URI non è un URL valido.");
+    throw new Error("La Redirect URI root dell'app non è un URL valido.");
   }
   if (callbackUrl.origin !== window.location.origin) {
     throw new Error(
