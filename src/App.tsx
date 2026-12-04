@@ -539,7 +539,7 @@ export default function App() {
       const tracksByTarget = new Map<string, Map<string, SpotifyTrack>>();
       assignmentPreviews.forEach((assignment) => {
         if (!tracksByTarget.has(assignment.targetId)) {
-          tracksByTarget.set(assignment.targetId, new Map());
+          tracksByTarget.set(assignment.targetId, new Map<string, SpotifyTrack>());
         }
         const targetTracks = tracksByTarget.get(assignment.targetId);
         assignment.tracks.forEach((track) => {
@@ -752,12 +752,14 @@ export default function App() {
         )
       );
       const nextArtists = normalizeArtists(playlistArtists.flat());
-      const artistById = new Map(nextArtists.map((artist) => [artist.id, artist]));
-      const playlistById = new Map(
-        ownedPlaylists.map((playlist) => [playlist.id, playlist])
+      const artistById = new Map<string, SpotifyArtist>(
+        nextArtists.map((artist): [string, SpotifyArtist] => [artist.id, artist])
+      );
+      const playlistById = new Map<string, SpotifyPlaylist>(
+        ownedPlaylists.map((playlist): [string, SpotifyPlaylist] => [playlist.id, playlist])
       );
       const importedAssignments: Assignment[] = [];
-      const seenPairs = new Set();
+      const seenPairs = new Set<string>();
       let missingArtists = 0;
       let missingTargets = 0;
       let duplicatePairs = 0;
