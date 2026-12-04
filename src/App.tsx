@@ -41,6 +41,25 @@ import type {
   TargetPreview,
 } from "./types";
 
+interface ImportedPlaylistReference {
+  id?: unknown;
+  name?: unknown;
+}
+
+interface ImportedConfigurationAssignment {
+  sourcePlaylists?: Array<ImportedPlaylistReference | null>;
+  artist?: { id?: unknown; name?: unknown } | null;
+  targetPlaylist?: { id?: unknown; name?: unknown } | null;
+}
+
+interface ImportedConfiguration {
+  format?: unknown;
+  schemaVersion?: unknown;
+  sourcePlaylists?: Array<ImportedPlaylistReference | null>;
+  assignments: Array<ImportedConfigurationAssignment | null>;
+  spotifyUserId?: unknown;
+}
+
 const SESSION_KEY = "spotify-tools-session";
 
 function getStoredSession(): SpotifySession | null {
@@ -702,7 +721,7 @@ export default function App() {
         throw new Error("Il file supera il limite consentito di 2 MB.");
       }
 
-      const configuration: any = JSON.parse(await file.text());
+      const configuration = JSON.parse(await file.text()) as ImportedConfiguration;
       if (
         configuration?.format !== "spotify-tools-config" ||
         ![1, 2].includes(configuration?.schemaVersion) ||
@@ -713,7 +732,7 @@ export default function App() {
         throw new Error("Formato non riconosciuto o versione della configurazione non supportata.");
       }
       if (
-        configuration.sourcePlaylists.length > 500 ||
+        (configuration.sourcePlaylists?.length ?? 0) > 500 ||
         configuration.assignments.length > 1000
       ) {
         throw new Error("La configurazione contiene un numero eccessivo di elementi.");
