@@ -724,7 +724,7 @@ export default function App() {
       const configuration = JSON.parse(await file.text()) as ImportedConfiguration;
       if (
         configuration?.format !== "spotify-tools-config" ||
-        ![1, 2].includes(configuration?.schemaVersion) ||
+        (configuration?.schemaVersion !== 1 && configuration?.schemaVersion !== 2) ||
         !Array.isArray(configuration.assignments) ||
         (!Array.isArray(configuration.sourcePlaylists) &&
           !configuration.assignments.some((entry) => Array.isArray(entry?.sourcePlaylists)))
