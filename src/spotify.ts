@@ -177,7 +177,7 @@ async function finishSpotifyLogin(): Promise<SpotifySession | null> {
   } catch (error) {
     sessionStorage.removeItem("spotify_pkce_verifier");
     sessionStorage.removeItem("spotify_oauth_state");
-    const message = error instanceof Error ? error.message : String(error);
+    const message = error.message;
     throw new Error(
       "Impossibile contattare Spotify per completare il login: " + message
     );
@@ -198,7 +198,7 @@ async function finishSpotifyLogin(): Promise<SpotifySession | null> {
 
   return {
     accessToken: payload.access_token,
-    refreshToken: payload.refresh_token || null,
+    refreshToken: payload.refresh_token,
     expiresAt: Date.now() + payload.expires_in * 1000,
   };
 }
