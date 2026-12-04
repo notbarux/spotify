@@ -1,3 +1,13 @@
+import type {
+  SpotifyArtist,
+  SpotifyPlaylist,
+  SpotifyPlaylistItem,
+  SpotifySession,
+  SpotifyTrack,
+  SpotifyUser,
+  SpotifyConfig,
+} from "./types";
+
 const API_BASE = "https://api.spotify.com/v1";
 const AUTH_BASE = "https://accounts.spotify.com";
 const AUTH_SCOPES = [
@@ -7,20 +17,33 @@ const AUTH_SCOPES = [
   "playlist-modify-public",
 ].join(" ");
 
-let spotifyCallbackPromise = null;
+interface SpotifyTokenPayload {
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+  error_description?: string;
+  error?: { message?: string };
+}
 
-function base64Url(bytes) {
+interface SpotifyApiError {
+  error?: { message?: string };
+  error_description?: string;
+}
+
+let spotifyCallbackPromise: Promise<SpotifySession | null> | null = null;
+
+function base64Url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 }
 
-function randomVerifier() {
+function randomVerifier(): string {
   return base64Url(crypto.getRandomValues(new Uint8Array(64)));
 }
 
-async function createChallenge(verifier) {
+async function createChallenge(verifier: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(verifier)
@@ -28,7 +51,7 @@ async function createChallenge(verifier) {
   return base64Url(new Uint8Array(digest));
 }
 
-function clearOAuthParams() {
+function clearOAuthParams(): void {
   const url = new URL(window.location.href);
   ["code", "state", "error", "error_description"].forEach((key) => {
     url.searchParams.delete(key);
@@ -37,7 +60,7 @@ function clearOAuthParams() {
   window.history.replaceState({}, document.title, cleanUrl);
 }
 
-export function getSpotifyConfig() {
+export function getSpotifyConfig(): SpotifyConfig {
   return {
     clientId: import.meta.env.VITE_SPOTIFY_CLIENT_ID?.trim() || "",
     // OAuth returns to the app root without a trailing slash; no callback route is needed.
@@ -45,7 +68,7 @@ export function getSpotifyConfig() {
   };
 }
 
-export async function beginSpotifyLogin() {
+export async function beginSpotifyLogin(): Promise<void> {
   const config = getSpotifyConfig();
   const clientId = config.clientId;
   const redirectUri = config.redirectUri;
@@ -53,7 +76,7 @@ export async function beginSpotifyLogin() {
     throw new Error("Configura VITE_SPOTIFY_CLIENT_ID prima di accedere.");
   }
 
-  let callbackUrl;
+  let callbackUrl: URL;
   try {
     callbackUrl = new URL(redirectUri);
   } catch {
@@ -94,14 +117,12 @@ export async function beginSpotifyLogin() {
   window.location.assign(AUTH_BASE + "/authorize?" + params.toString());
 }
 
-async function finishSpotifyLogin() {
+async function finishSpotifyLogin(): Promise<SpotifySession | null> {
   const params = new URLSearchParams(window.location.search);
   const code = params.get("code");
   const oauthError = params.get("error");
 
   if (!code && !oauthError) return null;
-
-  // Remove the one-time authorization code from the address bar immediately.
   clearOAuthParams();
 
   if (oauthError) {
@@ -138,8 +159,8 @@ async function finishSpotifyLogin() {
     );
   }
 
-  let response;
-  let payload;
+  let response: Response;
+  let payload: SpotifyTokenPayload;
   try {
     response = await fetch(AUTH_BASE + "/api/token", {
       method: "POST",
@@ -152,12 +173,13 @@ async function finishSpotifyLogin() {
         code_verifier: verifier,
       }),
     });
-    payload = await response.json();
+    payload = await response.json() as SpotifyTokenPayload;
   } catch (error) {
     sessionStorage.removeItem("spotify_pkce_verifier");
     sessionStorage.removeItem("spotify_oauth_state");
+    const message = error instanceof Error ? error.message : String(error);
     throw new Error(
-      "Impossibile contattare Spotify per completare il login: " + error.message
+      "Impossibile contattare Spotify per completare il login: " + message
     );
   }
 
@@ -176,14 +198,12 @@ async function finishSpotifyLogin() {
 
   return {
     accessToken: payload.access_token,
-    refreshToken: payload.refresh_token,
+    refreshToken: payload.refresh_token || null,
     expiresAt: Date.now() + payload.expires_in * 1000,
   };
 }
 
-export function completeSpotifyLogin() {
-  // React StrictMode re-runs effects in development. Share one token exchange
-  // so Spotify's single-use authorization code is never redeemed twice.
+export function completeSpotifyLogin(): Promise<SpotifySession | null> {
   if (!spotifyCallbackPromise) {
     spotifyCallbackPromise = finishSpotifyLogin().finally(() => {
       spotifyCallbackPromise = null;
@@ -192,7 +212,7 @@ export function completeSpotifyLogin() {
   return spotifyCallbackPromise;
 }
 
-export async function refreshSpotifyToken(refreshToken) {
+export async function refreshSpotifyToken(refreshToken: string): Promise<SpotifySession> {
   const config = getSpotifyConfig();
   const response = await fetch(AUTH_BASE + "/api/token", {
     method: "POST",
@@ -203,7 +223,7 @@ export async function refreshSpotifyToken(refreshToken) {
       refresh_token: refreshToken,
     }),
   });
-  const payload = await response.json();
+  const payload = await response.json() as SpotifyTokenPayload;
 
   if (!response.ok) {
     throw new Error(
@@ -219,11 +239,9 @@ export async function refreshSpotifyToken(refreshToken) {
 }
 
 export class SpotifyApi {
-  constructor(getAccessToken) {
-    this.getAccessToken = getAccessToken;
-  }
+  constructor(private readonly getAccessToken: () => Promise<string>) {}
 
-  async request(path, options = {}) {
+  async request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
     const accessToken = await this.getAccessToken();
     const url = path.startsWith("http") ? path : API_BASE + path;
     const response = await fetch(url, {
@@ -235,9 +253,9 @@ export class SpotifyApi {
       },
     });
 
-    if (response.status === 204) return null;
+    if (response.status === 204) return null as T;
 
-    const payload = await response.json().catch(() => ({}));
+    const payload = await response.json().catch(() => ({})) as SpotifyApiError;
     if (!response.ok) {
       const message =
         payload.error?.message ||
@@ -245,39 +263,39 @@ export class SpotifyApi {
         "Spotify API: richiesta non riuscita (" + response.status + ").";
       throw new Error(message);
     }
-    return payload;
+    return payload as T;
   }
 
-  async getAll(path) {
-    let nextUrl = path.startsWith("http") ? path : API_BASE + path;
-    const items = [];
+  async getAll<T>(path: string): Promise<T[]> {
+    let nextUrl: string | null = path.startsWith("http") ? path : API_BASE + path;
+    const items: T[] = [];
 
     while (nextUrl) {
-      const page = await this.request(nextUrl);
+      const page = await this.request<{ items?: T[]; next: string | null }>(nextUrl);
       items.push(...(page.items || []));
       nextUrl = page.next;
     }
     return items;
   }
 
-  getMe() {
-    return this.request("/me");
+  getMe(): Promise<SpotifyUser> {
+    return this.request<SpotifyUser>("/me");
   }
 
-  getPlaylists() {
-    return this.getAll("/me/playlists?limit=50");
+  getPlaylists(): Promise<SpotifyPlaylist[]> {
+    return this.getAll<SpotifyPlaylist>("/me/playlists?limit=50");
   }
 
-  getPlaylistItems(playlistId) {
-    return this.getAll(
+  getPlaylistItems(playlistId: string): Promise<SpotifyPlaylistItem[]> {
+    return this.getAll<SpotifyPlaylistItem>(
       "/playlists/" + encodeURIComponent(playlistId) +
       "/items?limit=50&additional_types=track"
     );
   }
 
-  async addItemsToPlaylist(playlistId, uris) {
+  async addItemsToPlaylist(playlistId: string, uris: string[]): Promise<void> {
     for (let index = 0; index < uris.length; index += 100) {
-      await this.request(
+      await this.request<null>(
         "/playlists/" + encodeURIComponent(playlistId) + "/items",
         {
           method: "POST",
@@ -288,7 +306,9 @@ export class SpotifyApi {
   }
 }
 
-export function getTrackFromPlaylistItem(playlistItem) {
+export function getTrackFromPlaylistItem(
+  playlistItem: SpotifyPlaylistItem | null | undefined
+): SpotifyTrack | null {
   const track = playlistItem?.item ?? playlistItem?.track;
   if (
     !track ||
@@ -302,6 +322,8 @@ export function getTrackFromPlaylistItem(playlistItem) {
   return track;
 }
 
-export function getArtistsFromPlaylistItem(playlistItem) {
+export function getArtistsFromPlaylistItem(
+  playlistItem: SpotifyPlaylistItem
+): SpotifyArtist[] {
   return getTrackFromPlaylistItem(playlistItem)?.artists || [];
 }

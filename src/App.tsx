@@ -1,5 +1,5 @@
 import packageJson from "../package.json";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -27,13 +27,25 @@ import {
   getArtistsFromPlaylistItem,
   refreshSpotifyToken,
   SpotifyApi,
-} from "./spotify.js";
+} from "./spotify";
+import type {
+  Assignment,
+  AssignmentPreview,
+  BulkPreview,
+  SpotifyArtist,
+  SpotifyImage,
+  SpotifyPlaylist,
+  SpotifySession,
+  SpotifyTrack,
+  SpotifyUser,
+  TargetPreview,
+} from "./types";
 
 const SESSION_KEY = "spotify-tools-session";
 
-function getStoredSession() {
+function getStoredSession(): SpotifySession | null {
   try {
-    const value = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+    const value = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null") as SpotifySession | null;
     return value?.expiresAt > Date.now() ? value : null;
   } catch {
     return null;
@@ -42,10 +54,16 @@ function getStoredSession() {
 
 const ARTIST_CACHE_PREFIX = "spotify-tools-artists-cache:v1:";
 const ARTIST_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const pendingArtistRequests = new Map();
+interface ArtistCacheEntry {
+  snapshotId: string;
+  cachedAt: number;
+  artists: SpotifyArtist[];
+}
 
-function normalizeArtists(artists) {
-  const artistsById = new Map();
+const pendingArtistRequests = new Map<string, Promise<SpotifyArtist[]>>();
+
+function normalizeArtists(artists: SpotifyArtist[] | null | undefined): SpotifyArtist[] {
+  const artistsById = new Map<string, SpotifyArtist>();
 
   (Array.isArray(artists) ? artists : []).forEach((artist) => {
     if (
@@ -67,12 +85,12 @@ function normalizeArtists(artists) {
   );
 }
 
-function readCachedPlaylistArtists(userId, playlist) {
+function readCachedPlaylistArtists(userId: string, playlist: SpotifyPlaylist): SpotifyArtist[] | null {
   if (!userId || !playlist?.id || !playlist.snapshot_id) return null;
 
   try {
     const storageKey = ARTIST_CACHE_PREFIX + userId;
-    const cache = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    const cache = JSON.parse(localStorage.getItem(storageKey) || "{}") as Record<string, ArtistCacheEntry>;
     const entry = cache?.[playlist.id];
     const isFresh =
       Number.isFinite(entry?.cachedAt) &&
@@ -94,12 +112,12 @@ function readCachedPlaylistArtists(userId, playlist) {
   return null;
 }
 
-function writeCachedPlaylistArtists(userId, playlist, artists) {
+function writeCachedPlaylistArtists(userId: string, playlist: SpotifyPlaylist, artists: SpotifyArtist[]): void {
   if (!userId || !playlist?.id || !playlist.snapshot_id) return;
 
   try {
     const storageKey = ARTIST_CACHE_PREFIX + userId;
-    const cache = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    const cache = JSON.parse(localStorage.getItem(storageKey) || "{}") as Record<string, ArtistCacheEntry>;
     const now = Date.now();
 
     Object.keys(cache).forEach((playlistId) => {
@@ -123,7 +141,7 @@ function writeCachedPlaylistArtists(userId, playlist, artists) {
   }
 }
 
-async function getPlaylistArtists(api, userId, playlist) {
+async function getPlaylistArtists(api: SpotifyApi, userId: string, playlist: SpotifyPlaylist): Promise<SpotifyArtist[]> {
   const cachedArtists = readCachedPlaylistArtists(userId, playlist);
   if (cachedArtists) return cachedArtists;
 
@@ -137,7 +155,7 @@ async function getPlaylistArtists(api, userId, playlist) {
 
   const request = (async () => {
     const playlistItems = await api.getPlaylistItems(playlist.id);
-    const artistsById = new Map();
+    const artistsById = new Map<string, SpotifyArtist>();
 
     playlistItems.forEach((playlistItem) => {
       getArtistsFromPlaylistItem(playlistItem).forEach((artist) => {
@@ -162,7 +180,7 @@ async function getPlaylistArtists(api, userId, playlist) {
   }
 }
 
-function Cover({ images, label, small = false }) {
+function Cover({ images, label, small = false }: { images?: SpotifyImage[]; label?: string; small?: boolean }) {
   const image = images?.[0]?.url;
   return (
     <div className={small ? "cover cover-small" : "cover"}>
@@ -172,17 +190,17 @@ function Cover({ images, label, small = false }) {
 }
 
 export default function App() {
-  const [session, setSession] = useState(getStoredSession);
-  const [user, setUser] = useState(null);
-  const [playlists, setPlaylists] = useState([]);
-  const [sourceIds, setSourceIds] = useState([]);
-  const [targetId, setTargetId] = useState("");
-  const [artists, setArtists] = useState([]);
-  const [artistIds, setArtistIds] = useState([]);
-  const [artistSearch, setArtistSearch] = useState("");
-  const [assignments, setAssignments] = useState([]);
-  const [step, setStep] = useState(1);
-  const [bulkPreview, setBulkPreview] = useState(null);
+  const [session, setSession] = useState<SpotifySession | null>(getStoredSession);
+  const [user, setUser] = useState<SpotifyUser | null>(null);
+  const [playlists, setPlaylists] = useState<SpotifyPlaylist[]>([]);
+  const [sourceIds, setSourceIds] = useState<string[]>([]);
+  const [targetId, setTargetId] = useState<string>("");
+  const [artists, setArtists] = useState<SpotifyArtist[]>([]);
+  const [artistIds, setArtistIds] = useState<string[]>([]);
+  const [artistSearch, setArtistSearch] = useState<string>("");
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [step, setStep] = useState<number>(1);
+  const [bulkPreview, setBulkPreview] = useState<BulkPreview | null>(null);
   const [loadingAccount, setLoadingAccount] = useState(false);
   const [loadingArtists, setLoadingArtists] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -249,8 +267,8 @@ export default function App() {
   );
 
   const duplicateAssignmentIds = useMemo(() => {
-    const seen = new Set();
-    const duplicates = new Set();
+    const seen = new Set<string>();
+    const duplicates = new Set<string>();
     assignments.forEach((assignment) => {
       if (!assignment.artistId || !assignment.targetId) return;
       const key = assignment.artistId + "::" + assignment.targetId;
@@ -269,7 +287,7 @@ export default function App() {
     ) &&
     duplicateAssignmentIds.size === 0;
 
-  const loadAccount = useCallback(async (spotifyApi) => {
+  const loadAccount = useCallback(async (spotifyApi: SpotifyApi) => {
     setLoadingAccount(true);
     setError("");
     try {
@@ -355,7 +373,7 @@ export default function App() {
     };
   }, [api, sourceIds, ownedPlaylists, user?.id]);
 
-  function toggleSource(id) {
+  function toggleSource(id: string): void {
     setSourceIds((current) =>
       current.includes(id)
         ? current.filter((value) => value !== id)
@@ -365,7 +383,7 @@ export default function App() {
     setAssignments([]);
   }
 
-  function toggleArtist(id) {
+  function toggleArtist(id: string): void {
     setArtistIds((current) =>
       current.includes(id)
         ? current.filter((value) => value !== id)
@@ -410,7 +428,7 @@ export default function App() {
     setBulkPreview(null);
   }
 
-  function updateAssignment(assignmentId, field, value) {
+  function updateAssignment(assignmentId: string, field: "artistId" | "targetId", value: string): void {
     setAssignments((current) =>
       current.map((assignment) =>
         assignment.id === assignmentId
@@ -421,7 +439,7 @@ export default function App() {
     setBulkPreview(null);
   }
 
-  function removeAssignment(assignmentId) {
+  function removeAssignment(assignmentId: string): void {
     setAssignments((current) =>
       current.filter((assignment) => assignment.id !== assignmentId)
     );
@@ -451,7 +469,7 @@ export default function App() {
         Promise.all(uniqueTargetIds.map((id) => api.getPlaylistItems(id))),
       ]);
 
-      const sourceTracksByUri = new Map();
+      const sourceTracksByUri = new Map<string, SpotifyTrack>();
       let skippedItems = 0;
       sourcePages.flat().forEach((playlistItem) => {
         const track = getTrackFromPlaylistItem(playlistItem);
@@ -465,13 +483,13 @@ export default function App() {
       });
       const sourceTracks = [...sourceTracksByUri.values()];
 
-      const targetItemsById = new Map();
+      const targetItemsById = new Map<string, import("./types").SpotifyPlaylistItem[]>();
       uniqueTargetIds.forEach((id, index) => {
         targetItemsById.set(id, targetPages[index] || []);
       });
 
-      const existingUrisByTarget = new Map();
-      const reservedUrisByTarget = new Map();
+      const existingUrisByTarget = new Map<string, Set<string>>();
+      const reservedUrisByTarget = new Map<string, Set<string>>();
       uniqueTargetIds.forEach((id) => {
         const existingUris = new Set(
           (targetItemsById.get(id) || [])
@@ -483,10 +501,10 @@ export default function App() {
         reservedUrisByTarget.set(id, new Set(existingUris));
       });
 
-      const assignmentPreviews = preparedAssignments.map((assignment) => {
+      const assignmentPreviews: AssignmentPreview[] = preparedAssignments.map((assignment) => {
         const existingUris = existingUrisByTarget.get(assignment.targetId);
         const reservedUris = reservedUrisByTarget.get(assignment.targetId);
-        const tracks = [];
+        const tracks: SpotifyTrack[] = [];
         let alreadyInTarget = 0;
         let coveredByAnotherAssignment = 0;
 
@@ -518,7 +536,7 @@ export default function App() {
         };
       });
 
-      const tracksByTarget = new Map();
+      const tracksByTarget = new Map<string, Map<string, SpotifyTrack>>();
       assignmentPreviews.forEach((assignment) => {
         if (!tracksByTarget.has(assignment.targetId)) {
           tracksByTarget.set(assignment.targetId, new Map());
@@ -529,7 +547,7 @@ export default function App() {
         });
       });
 
-      const targetPreviews = uniqueTargetIds.map((id) => ({
+      const targetPreviews: TargetPreview[] = uniqueTargetIds.map((id) => ({
         targetId: id,
         target: ownedPlaylists.find((playlist) => playlist.id === id),
         tracks: [...(tracksByTarget.get(id)?.values() || [])],
@@ -668,7 +686,7 @@ export default function App() {
     setError("");
   }
 
-  async function importConfiguration(event) {
+  async function importConfiguration(event: ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = event.target.files?.[0];
     if (!file) return;
 
@@ -684,7 +702,7 @@ export default function App() {
         throw new Error("Il file supera il limite consentito di 2 MB.");
       }
 
-      const configuration = JSON.parse(await file.text());
+      const configuration: any = JSON.parse(await file.text());
       if (
         configuration?.format !== "spotify-tools-config" ||
         ![1, 2].includes(configuration?.schemaVersion) ||
@@ -738,7 +756,7 @@ export default function App() {
       const playlistById = new Map(
         ownedPlaylists.map((playlist) => [playlist.id, playlist])
       );
-      const importedAssignments = [];
+      const importedAssignments: Assignment[] = [];
       const seenPairs = new Set();
       let missingArtists = 0;
       let missingTargets = 0;
