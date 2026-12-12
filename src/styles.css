@@ -1129,3 +1129,16 @@ input, select, textarea { color-scheme: dark; }
   font-size: 9px;
   line-height: 1.6;
 }
+
+
+/* Center the public Spotify login card in the available viewport. */
+.login-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 32px;
+  padding-bottom: 32px;
+}
+.login-main .welcome {
+  margin: 0 auto;
+}

@@ -1018,7 +1018,7 @@ export default function App() {
         </div>
       </header>
 
-      <main>
+      <main className={!session ? "login-main" : undefined}>
         {!session ? (
           <section className="welcome">
             <button className="spotify-button login-button" onClick={login}>
