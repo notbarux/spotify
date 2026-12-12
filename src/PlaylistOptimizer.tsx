@@ -555,7 +555,7 @@ export default function PlaylistOptimizer({
     for (let index = 0; index < plans.length; index += 1) {
       const plan = plans[index];
       try {
-        await restorePlaylistReplacement(api, plan);
+        await restorePlaylistReplacement(api, plan, userId);
         restoredCount += 1;
       } catch (restoreError) {
         remainingPlans.push(plan);
@@ -565,8 +565,9 @@ export default function PlaylistOptimizer({
             (restoreError instanceof Error ? restoreError.message : String(restoreError))
         );
         if (
-          restoreError instanceof SpotifyApiRequestError &&
-          (restoreError.isQuotaExceeded || restoreError.isRateLimited)
+          (restoreError instanceof SpotifyApiRequestError &&
+            (restoreError.isQuotaExceeded || restoreError.isRateLimited)) ||
+          restoreError instanceof OptimizerPartialOperationError
         ) {
           // Keep this and every not-yet-attempted restore in history for a later retry.
           remainingPlans.push(...plans.slice(index + 1));
@@ -594,6 +595,7 @@ export default function PlaylistOptimizer({
       // The visible state remains available for this session.
     }
 
+    await refreshOptimizerOperations();
     setNotice(
       restoredCount +
         " playlist ripristinate." +
@@ -661,11 +663,18 @@ export default function PlaylistOptimizer({
                   setAnalysisStats({
                     cachedTracks: 0,
                     checkpointFailures: 0,
+                    failedSearches: 0,
+                    truncatedSearches: 0,
                     batchesCompleted: 0,
                     batchesTotal: 0,
                     requests: 0,
                     searchRequests: 0,
+                    retries: 0,
+                    rateLimitResponses: 0,
+                    quotaExceededResponses: 0,
                   });
+                  setAnalysisPaused(false);
+                  pauseAnalysisRef.current = false;
                 }}
               >
                 <span className="optimizer-cover">
@@ -697,7 +706,7 @@ export default function PlaylistOptimizer({
           >
             {analysisLoading
               ? <><LoaderCircle className="spin" size={16} /> Analisi in corso…</>
-              : analysisProgress.completed > 0 && analysisProgress.completed < analysisProgress.total
+              : analysisPaused || (analysisProgress.completed > 0 && analysisProgress.completed < analysisProgress.total)
                 ? <><Sparkles size={16} /> Riprendi analisi <ArrowRightLeft size={16} /></>
                 : <><Sparkles size={16} /> Analizza playlist <ArrowRightLeft size={16} /></>}
           </button>
