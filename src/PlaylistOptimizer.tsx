@@ -630,6 +630,11 @@ export default function PlaylistOptimizer({
                           <span>Spotify ID: {finding.sourceTrack.id}</span>
                           <span>ISRC: {finding.sourceTrack.external_ids?.isrc || "Non disponibile"}</span>
                           <span>Durata: {durationLabel(finding.sourceTrack.duration_ms)} · Explicit: {finding.sourceTrack.explicit ? "Sì" : "No"}</span>
+                          <span>Disco {finding.sourceTrack.disc_number ?? "—"} · Traccia {finding.sourceTrack.track_number ?? "—"}</span>
+                          <span>Mercati: {finding.sourceTrack.available_markets?.length ?? "Non disponibili"}</span>
+                          {finding.sourceTrack.linked_from?.id && (
+                            <span>Rilink Spotify da ID: {finding.sourceTrack.linked_from.id}</span>
+                          )}
                           <span>Artisti: {(finding.sourceTrack.artists || []).map((artist) => artist.name).join(", ")}</span>
                         </div>
                       </div>
@@ -656,6 +661,11 @@ export default function PlaylistOptimizer({
                           <span>Spotify ID: {getDisplayedAlternative(finding)!.track.id}</span>
                           <span>ISRC: {getDisplayedAlternative(finding)!.track.external_ids?.isrc || "Non disponibile"}</span>
                           <span>Durata: {durationLabel(getDisplayedAlternative(finding)!.track.duration_ms)} · Explicit: {getDisplayedAlternative(finding)!.track.explicit ? "Sì" : "No"}</span>
+                          <span>Disco {getDisplayedAlternative(finding)!.track.disc_number ?? "—"} · Traccia {getDisplayedAlternative(finding)!.track.track_number ?? "—"}</span>
+                          <span>Mercati: {getDisplayedAlternative(finding)!.track.available_markets?.length ?? "Non disponibili"}</span>
+                          {getDisplayedAlternative(finding)!.track.linked_from?.id && (
+                            <span>Rilink Spotify da ID: {getDisplayedAlternative(finding)!.track.linked_from!.id}</span>
+                          )}
                           <span>Artisti: {(getDisplayedAlternative(finding)!.track.artists || []).map((artist) => artist.name).join(", ")}</span>
                         </div>
                       </div>

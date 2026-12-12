@@ -102,6 +102,14 @@ function normalizeText(value: string | undefined): string {
     .trim();
 }
 
+function normalizedBaseTrackTitle(value: string | undefined): string {
+  const titleWithoutVersionSuffix = (value || "").replace(
+    /\s*[([\-–—:]\s*(?:live|remix|acoustic|radio edit|remaster(?:ed)?|anniversary|demo|instrumental|karaoke|edit)\b.*$/i,
+    ""
+  );
+  return normalizeText(titleWithoutVersionSuffix);
+}
+
 function samePrimaryArtist(left: SpotifyTrack, right: SpotifyTrack): boolean {
   const leftArtist = left.artists?.[0];
   const rightArtist = right.artists?.[0];
@@ -118,9 +126,15 @@ function compareCandidate(
 
   const sourceIsrc = source.external_ids?.isrc?.toUpperCase();
   const candidateIsrc = candidate.external_ids?.isrc?.toUpperCase();
+  const normalizedSourceTitle = normalizeText(source.name);
+  const normalizedCandidateTitle = normalizeText(candidate.name);
   const sameTitle =
-    normalizeText(source.name) !== "" &&
-    normalizeText(source.name) === normalizeText(candidate.name);
+    normalizedSourceTitle !== "" &&
+    normalizedSourceTitle === normalizedCandidateTitle;
+  const sameBaseTitle =
+    normalizedBaseTrackTitle(source.name) !== "" &&
+    normalizedBaseTrackTitle(source.name) === normalizedBaseTrackTitle(candidate.name);
+  const isNamedVersionVariant = sameBaseTitle && !sameTitle;
   const sameArtist = samePrimaryArtist(source, candidate);
   const sameExplicit = source.explicit === candidate.explicit;
   const durationDifference = Math.abs(
@@ -139,15 +153,33 @@ function compareCandidate(
     sourceIsrc &&
     candidateIsrc &&
     sourceIsrc !== candidateIsrc &&
-    sameTitle &&
+    (sameTitle || isNamedVersionVariant) &&
     sameArtist &&
-    durationDifference <= 5000
+    durationDifference <= 8000
   ) {
     return {
       track: candidate,
       confidence: "bassa",
       reason:
-        "Gli ISRC sono differenti: potrebbe trattarsi di una nuova registrazione o versione distinta, non di una sostituzione equivalente.",
+        "Gli ISRC sono differenti: la versione potrebbe essere una nuova registrazione, un remix, una versione live/acoustic o un remaster; non è proposta come sostituzione equivalente.",
+    };
+  }
+
+  if (isNamedVersionVariant && sameArtist && durationDifference <= 12000) {
+    return {
+      track: candidate,
+      confidence: "bassa",
+      reason:
+        "Il titolo indica una versione alternativa (ad esempio live, remix, acoustic o remastered). È mostrata per verifica, ma non viene considerata la stessa registrazione.",
+    };
+  }
+
+  if (sameTitle && sameArtist && !sameExplicit && durationDifference <= 5000) {
+    return {
+      track: candidate,
+      confidence: "bassa",
+      reason:
+        "La versione ha un'indicazione explicit/clean differente: verifica quale edizione desideri mantenere.",
     };
   }
 
