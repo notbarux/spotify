@@ -1,0 +1,775 @@
+import { useMemo, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRightLeft,
+  CheckCircle2,
+  Disc3,
+  LoaderCircle,
+  Search,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+import type { SpotifyApi } from "./spotify";
+import {
+  analyzePlaylistTracks,
+  replacePlaylistOccurrences,
+  scanPlaylistOccurrences,
+} from "./optimizer";
+import type {
+  OptimizerFinding,
+  OptimizerPlaylistScan,
+  OptimizerScanResult,
+  ReplacementResult,
+} from "./optimizer";
+import type { SpotifyPlaylist, SpotifyTrack } from "./types";
+
+interface PlaylistOptimizerProps {
+  api: SpotifyApi | null;
+  playlists: SpotifyPlaylist[];
+  userId: string;
+}
+
+interface OptimizerHistoryEntry {
+  createdAt: string;
+  sourceTitle: string;
+  replacementTitle: string;
+  completed: number;
+  failed: number;
+  occurrences: number;
+}
+
+type OptimizerFilter =
+  | "all"
+  | "single"
+  | "editions"
+  | "high"
+  | "review";
+
+function durationLabel(durationMs?: number): string {
+  if (typeof durationMs !== "number" || !Number.isFinite(durationMs)) return "—";
+  const seconds = Math.floor(durationMs / 1000);
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+function albumTypeLabel(type?: string): string {
+  if (type === "single") return "Single";
+  if (type === "compilation") return "Compilation";
+  if (type === "album") return "Album";
+  return "Pubblicazione non specificata";
+}
+
+function confidenceClass(confidence: string | null): string {
+  if (confidence === "alta") return "optimizer-confidence-high";
+  if (confidence === "media") return "optimizer-confidence-medium";
+  return "optimizer-confidence-low";
+}
+
+function SpotifyTrackLink({
+  track,
+  children,
+}: {
+  track: SpotifyTrack;
+  children: React.ReactNode;
+}) {
+  const url = track.external_urls?.spotify ||
+    (track.id ? "https://open.spotify.com/track/" + track.id : "");
+  return url ? (
+    <a className="optimizer-spotify-link" href={url} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  ) : (
+    <span>{children}</span>
+  );
+}
+
+function readHistory(userId: string): OptimizerHistoryEntry[] {
+  try {
+    const saved = localStorage.getItem("spotify-tools-optimizer-history:v1:" + userId);
+    const parsed = JSON.parse(saved || "[]") as OptimizerHistoryEntry[];
+    return Array.isArray(parsed) ? parsed.slice(0, 10) : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function PlaylistOptimizer({
+  api,
+  playlists,
+  userId,
+}: PlaylistOptimizerProps) {
+  const [playlistSearch, setPlaylistSearch] = useState("");
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
+  const [analysisFindings, setAnalysisFindings] = useState<OptimizerFinding[]>([]);
+  const [analysisPlaylist, setAnalysisPlaylist] = useState<SpotifyPlaylist | null>(null);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState({ completed: 0, total: 0 });
+  const [filter, setFilter] = useState<OptimizerFilter>("all");
+  const [selectedFindingId, setSelectedFindingId] = useState("");
+  const [selectedAlternativeIds, setSelectedAlternativeIds] = useState<Record<string, string>>({});
+  const [scanResults, setScanResults] = useState<OptimizerPlaylistScan[]>([]);
+  const [scanErrors, setScanErrors] = useState<string[]>([]);
+  const [scanLoading, setScanLoading] = useState(false);
+  const [scanProgress, setScanProgress] = useState({ completed: 0, total: 0 });
+  const [selectedOccurrenceKeys, setSelectedOccurrenceKeys] = useState<string[]>([]);
+  const [applyLoading, setApplyLoading] = useState(false);
+  const [operationResults, setOperationResults] = useState<
+    Array<ReplacementResult | { playlistName: string; detail: string; status: "failed" }>
+  >([]);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [history, setHistory] = useState<OptimizerHistoryEntry[]>(() => readHistory(userId));
+
+  const visiblePlaylists = useMemo(() => {
+    const query = playlistSearch.trim().toLocaleLowerCase();
+    return [...playlists]
+      .filter((playlist) => !query || playlist.name.toLocaleLowerCase().includes(query))
+      .sort((left, right) => left.name.localeCompare(right.name, "it", { sensitivity: "base" }));
+  }, [playlists, playlistSearch]);
+
+  const selectedPlaylist = playlists.find((playlist) => playlist.id === selectedPlaylistId) || null;
+
+  const filteredFindings = useMemo(() => {
+    return analysisFindings.filter((finding) => {
+      if (filter === "single") return finding.category === "single-in-album";
+      if (filter === "editions") return finding.category === "same-recording";
+      if (filter === "high") return finding.confidence === "alta";
+      if (filter === "review") return finding.confidence === "media" || finding.confidence === "bassa";
+      return true;
+    });
+  }, [analysisFindings, filter]);
+
+  const selectedFinding = analysisFindings.find((finding) => finding.id === selectedFindingId) || null;
+  const selectedAlternative = selectedFinding
+    ? selectedFinding.alternatives.find(
+        (alternative) => alternative.track.id === selectedAlternativeIds[selectedFinding.id]
+      ) || selectedFinding.recommendation
+    : null;
+
+  const selectedOccurrenceCount = selectedOccurrenceKeys.length;
+  const editableOccurrences = scanResults.reduce(
+    (total, scan) => total + (scan.canEdit ? scan.matches.length : 0),
+    0
+  );
+
+  async function analyzeSelectedPlaylist(): Promise<void> {
+    if (!api || !selectedPlaylist) return;
+    setAnalysisLoading(true);
+    setAnalysisFindings([]);
+    setAnalysisPlaylist(selectedPlaylist);
+    setSelectedFindingId("");
+    setScanResults([]);
+    setScanErrors([]);
+    setSelectedOccurrenceKeys([]);
+    setOperationResults([]);
+    setNotice("");
+    setError("");
+    setAnalysisProgress({ completed: 0, total: 0 });
+
+    try {
+      const items = await api.getPlaylistItems(selectedPlaylist.id);
+      const findings = await analyzePlaylistTracks(api, items, (completed, total) => {
+        setAnalysisProgress({ completed, total });
+      });
+      setAnalysisFindings(findings);
+      const suggestions = findings.filter((finding) => finding.recommendation).length;
+      setNotice(
+        "Analisi completata: " +
+          items.length +
+          " elementi letti, " +
+          suggestions +
+          " tracce con possibili versioni alternative."
+      );
+    } catch (requestError) {
+      setError(
+        "Analisi non riuscita: " +
+          (requestError instanceof Error ? requestError.message : String(requestError))
+      );
+    } finally {
+      setAnalysisLoading(false);
+    }
+  }
+
+  async function prepareGlobalReplacement(finding: OptimizerFinding): Promise<void> {
+    if (!api || !finding.recommendation || finding.recommendation.confidence === "bassa") return;
+
+    setSelectedFindingId(finding.id);
+    setSelectedAlternativeIds((current) => ({
+      ...current,
+      [finding.id]: current[finding.id] || finding.recommendation?.track.id || "",
+    }));
+    setScanLoading(true);
+    setScanResults([]);
+    setScanErrors([]);
+    setSelectedOccurrenceKeys([]);
+    setOperationResults([]);
+    setNotice("");
+    setError("");
+    setScanProgress({ completed: 0, total: 0 });
+
+    try {
+      const result: OptimizerScanResult = await scanPlaylistOccurrences(
+        api,
+        playlists,
+        userId,
+        finding.sourceTrack,
+        (completed, total) => setScanProgress({ completed, total })
+      );
+      setScanResults(result.playlists);
+      setScanErrors(result.errors);
+      setSelectedOccurrenceKeys(
+        result.playlists.flatMap((scan) =>
+          scan.canEdit
+            ? scan.matches
+                .filter((match) => match.matchType === "spotify-id")
+                .map((match) => scan.playlist.id + "::" + match.position)
+            : []
+        )
+      );
+      if (!result.playlists.length) {
+        setNotice("La traccia non è stata trovata nelle playlist accessibili.");
+      }
+    } catch (scanError) {
+      setError(
+        "Ricerca globale non riuscita: " +
+          (scanError instanceof Error ? scanError.message : String(scanError))
+      );
+    } finally {
+      setScanLoading(false);
+    }
+  }
+
+  function toggleOccurrence(key: string): void {
+    setSelectedOccurrenceKeys((current) =>
+      current.includes(key)
+        ? current.filter((value) => value !== key)
+        : [...current, key]
+    );
+  }
+
+  function togglePlaylistOccurrences(scan: OptimizerPlaylistScan): void {
+    if (!scan.canEdit) return;
+    const keys = scan.matches.map(
+      (match) => scan.playlist.id + "::" + match.position
+    );
+    const allSelected = keys.every((key) => selectedOccurrenceKeys.includes(key));
+    setSelectedOccurrenceKeys((current) =>
+      allSelected
+        ? current.filter((key) => !keys.includes(key))
+        : [...new Set([...current, ...keys])]
+    );
+  }
+
+  async function applySelectedReplacements(): Promise<void> {
+    if (!api || !selectedFinding || !selectedAlternative || applyLoading) return;
+
+    const replacementTrack = selectedAlternative.track;
+    const selectedByPlaylist = scanResults
+      .map((scan) => ({
+        scan,
+        positions: scan.matches
+          .filter((match) =>
+            selectedOccurrenceKeys.includes(
+              scan.playlist.id + "::" + match.position
+            )
+          )
+          .map((match) => match.position),
+      }))
+      .filter((entry) => entry.positions.length > 0);
+
+    if (!selectedByPlaylist.length) {
+      setError("Seleziona almeno un'occorrenza modificabile.");
+      return;
+    }
+    if (
+      selectedAlternative.confidence === "bassa" ||
+      !window.confirm(
+        "Confermi la sostituzione di " +
+          selectedOccurrenceCount +
+          " occorrenze in " +
+          selectedByPlaylist.length +
+          " playlist? L'operazione non è atomica; ogni playlist verrà verificata dopo la modifica."
+      )
+    ) {
+      return;
+    }
+
+    setApplyLoading(true);
+    setOperationResults([]);
+    setError("");
+    setNotice("");
+
+    const results: Array<
+      ReplacementResult | { playlistName: string; detail: string; status: "failed" }
+    > = [];
+
+    for (const entry of selectedByPlaylist) {
+      try {
+        const result = await replacePlaylistOccurrences(
+          api,
+          entry.scan,
+          selectedFinding.sourceTrack,
+          replacementTrack,
+          entry.positions
+        );
+        results.push(result);
+      } catch (requestError) {
+        results.push({
+          playlistName: entry.scan.playlist.name,
+          status: "failed",
+          detail:
+            requestError instanceof Error
+              ? requestError.message
+              : String(requestError),
+        });
+      }
+      setOperationResults([...results]);
+    }
+
+    const completed = results.filter((result) => result.status === "completed");
+    const failed = results.filter((result) => result.status !== "completed");
+    const occurrences = completed.reduce(
+      (total, result) =>
+        total + (result.status === "completed" ? result.replacedOccurrences : 0),
+      0
+    );
+    const reportEntry: OptimizerHistoryEntry = {
+      createdAt: new Date().toISOString(),
+      sourceTitle: selectedFinding.sourceTrack.name,
+      replacementTitle: replacementTrack.name,
+      completed: completed.length,
+      failed: failed.length,
+      occurrences,
+    };
+    const nextHistory = [reportEntry, ...history].slice(0, 10);
+    setHistory(nextHistory);
+    try {
+      localStorage.setItem(
+        "spotify-tools-optimizer-history:v1:" + userId,
+        JSON.stringify(nextHistory)
+      );
+    } catch {
+      // The report remains visible during this session if storage is unavailable.
+    }
+
+    setNotice(
+      completed.length +
+        " playlist verificate, " +
+        occurrences +
+        " occorrenze sostituite; " +
+        failed.length +
+        " operazioni da controllare."
+    );
+    setApplyLoading(false);
+  }
+
+  return (
+    <div className="optimizer-page">
+      <section className="page-heading">
+        <div>
+          <div className="eyebrow"><span className="eyebrow-line" /> CATALOGO SPOTIFY</div>
+          <h1>Playlist <span>Optimizer</span></h1>
+          <p>Individua versioni alternative della stessa registrazione e prepara sostituzioni verificabili anche sulle altre playlist.</p>
+        </div>
+      </section>
+
+      {notice && (
+        <div className="notice toast-notice" role="status" aria-live="polite">
+          <CheckCircle2 size={18} />
+          <span>{notice}</span>
+        </div>
+      )}
+      {error && (
+        <div className="error-banner" role="alert">
+          <AlertCircle size={18} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <section className="workflow-panel optimizer-panel">
+        <div className="panel-heading panel-heading-split">
+          <div className="panel-heading-copy">
+            <h2>1. Seleziona la playlist da analizzare</h2>
+            <p>La playlist selezionata determina le tracce da analizzare; la ricerca delle occorrenze successive copre tutte le playlist restituite dal tuo account.</p>
+          </div>
+          <span className="list-count">{playlists.length} playlist disponibili</span>
+        </div>
+
+        <div className="search-field optimizer-search">
+          <Search size={16} />
+          <input
+            value={playlistSearch}
+            onChange={(event) => setPlaylistSearch(event.target.value)}
+            placeholder="Cerca una playlist per nome…"
+            aria-label="Cerca playlist"
+          />
+        </div>
+
+        {visiblePlaylists.length ? (
+          <div className="optimizer-playlist-grid">
+            {visiblePlaylists.map((playlist) => (
+              <button
+                type="button"
+                key={playlist.id}
+                className={
+                  "optimizer-playlist-option" +
+                  (selectedPlaylistId === playlist.id ? " selected" : "")
+                }
+                onClick={() => setSelectedPlaylistId(playlist.id)}
+              >
+                <span className="optimizer-cover">
+                  {playlist.images?.[0]?.url
+                    ? <img src={playlist.images[0].url} alt="" />
+                    : <Disc3 size={22} />}
+                </span>
+                <span className="optimizer-playlist-copy">
+                  <strong>{playlist.name}</strong>
+                  <small>
+                    {playlist.items?.total ?? playlist.tracks?.total ?? "—"} tracce ·{" "}
+                    {playlist.owner?.display_name || playlist.owner?.id || "Proprietario non disponibile"}
+                  </small>
+                </span>
+                <span className="optimizer-radio-dot" />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state">Nessuna playlist corrisponde alla ricerca.</div>
+        )}
+
+        <div className="optimizer-action-row">
+          <button
+            type="button"
+            className="primary-button"
+            disabled={!api || !selectedPlaylist || analysisLoading}
+            onClick={analyzeSelectedPlaylist}
+          >
+            {analysisLoading
+              ? <><LoaderCircle className="spin" size={16} /> Analisi in corso…</>
+              : <><Sparkles size={16} /> Analizza playlist <ArrowRightLeft size={16} /></>}
+          </button>
+          {analysisLoading && analysisProgress.total > 0 && (
+            <span className="optimizer-progress-label">
+              {analysisProgress.completed} / {analysisProgress.total} tracce analizzate
+            </span>
+          )}
+        </div>
+      </section>
+
+      {analysisPlaylist && (
+        <section className="workflow-panel optimizer-panel">
+          <div className="panel-heading panel-heading-split">
+            <div className="panel-heading-copy">
+              <h2>2. Risultati dell'analisi</h2>
+              <p>
+                Playlist: <strong>{analysisPlaylist.name}</strong>. Il confronto usa prima l'ISRC; in sua assenza o quando non emerge un album alternativo, usa titolo, artista, durata e indicazione explicit.
+              </p>
+            </div>
+            <div className="optimizer-result-count">
+              <strong>{analysisFindings.filter((finding) => finding.recommendation).length}</strong>
+              <small>possibili sostituzioni</small>
+            </div>
+          </div>
+
+          <div className="optimizer-filter-row">
+            <label htmlFor="optimizer-filter">Filtra risultati</label>
+            <select
+              id="optimizer-filter"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value as OptimizerFilter)}
+            >
+              <option value="all">Tutte le tracce analizzate</option>
+              <option value="single">Singoli presenti anche in album</option>
+              <option value="editions">Stessa registrazione / edizioni</option>
+              <option value="high">Affidabilità alta</option>
+              <option value="review">Da verificare</option>
+            </select>
+          </div>
+
+          {analysisLoading ? (
+            <div className="loading-state">
+              <LoaderCircle className="spin" />
+              Analisi catalogo Spotify in corso…
+            </div>
+          ) : filteredFindings.length ? (
+            <div className="optimizer-findings">
+              {filteredFindings.map((finding) => (
+                <article className="optimizer-finding" key={finding.id}>
+                  <div className="optimizer-finding-header">
+                    <div className="optimizer-track-summary">
+                      <strong>
+                        <SpotifyTrackLink track={finding.sourceTrack}>
+                          {finding.sourceTrack.name}
+                        </SpotifyTrackLink>
+                      </strong>
+                      <span>
+                        {(finding.sourceTrack.artists || []).map((artist) => artist.name).join(", ")} ·{" "}
+                        {finding.sourceTrack.album?.name || "Album non disponibile"}
+                      </span>
+                    </div>
+                    <div className="optimizer-finding-badges">
+                      {finding.confidence && (
+                        <span className={"optimizer-confidence " + confidenceClass(finding.confidence)}>
+                          Affidabilità {finding.confidence}
+                        </span>
+                      )}
+                      <span className="optimizer-category">
+                        {finding.category === "single-in-album"
+                          ? "Single → Album"
+                          : finding.category === "same-recording"
+                            ? "Stessa registrazione"
+                            : finding.category === "possible-version"
+                              ? "Versione da verificare"
+                              : "Nessuna corrispondenza"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {finding.recommendation ? (
+                    <div className="optimizer-comparison">
+                      <div className="optimizer-version">
+                        <small>VERSIONE ATTUALE</small>
+                        <strong>{albumTypeLabel(finding.sourceTrack.album?.album_type)}</strong>
+                        <span>{finding.sourceTrack.album?.name || "Album sconosciuto"}</span>
+                        <span>{finding.sourceTrack.album?.release_date || "Data non disponibile"}</span>
+                      </div>
+                      <div className="optimizer-comparison-arrow"><ArrowRightLeft size={17} /></div>
+                      <div className="optimizer-version optimizer-version-recommended">
+                        <small>VERSIONE CONSIGLIATA</small>
+                        <strong>
+                          <SpotifyTrackLink track={finding.recommendation.track}>
+                            {albumTypeLabel(finding.recommendation.track.album?.album_type)}
+                          </SpotifyTrackLink>
+                        </strong>
+                        <span>{finding.recommendation.track.album?.name || "Album sconosciuto"}</span>
+                        <span>{finding.recommendation.track.album?.release_date || "Data non disponibile"}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="optimizer-unresolved">
+                      Nessuna versione alternativa sufficientemente verificabile trovata.
+                    </div>
+                  )}
+
+                  <p className="optimizer-reason">{finding.reason}</p>
+
+                  {finding.alternatives.length > 1 && (
+                    <details className="optimizer-alternatives">
+                      <summary>Visualizza tutte le versioni individuate ({finding.alternatives.length})</summary>
+                      {finding.alternatives.map((alternative) => (
+                        <div className="optimizer-alternative-row" key={alternative.track.id}>
+                          <span>
+                            <SpotifyTrackLink track={alternative.track}>
+                              {alternative.track.name}
+                            </SpotifyTrackLink>
+                            {" · "}{alternative.track.album?.name || "Album sconosciuto"}
+                          </span>
+                          <span className={"optimizer-confidence " + confidenceClass(alternative.confidence)}>
+                            {alternative.confidence}
+                          </span>
+                        </div>
+                      ))}
+                    </details>
+                  )}
+
+                  {finding.recommendation && (
+                    <div className="optimizer-finding-actions">
+                      {finding.confidence === "bassa" ? (
+                        <span className="optimizer-warning">
+                          Corrispondenza incerta: non è disponibile la sostituzione.
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={scanLoading || applyLoading}
+                          onClick={() => prepareGlobalReplacement(finding)}
+                        >
+                          Verifica occorrenze nelle playlist <ArrowRightLeft size={15} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">
+              Nessun risultato per il filtro selezionato. Prova un altro filtro.
+            </div>
+          )}
+        </section>
+      )}
+
+      {selectedFinding && selectedAlternative && (
+        <section className="workflow-panel optimizer-panel">
+          <div className="panel-heading panel-heading-split">
+            <div className="panel-heading-copy">
+              <h2>3. Propagazione e anteprima</h2>
+              <p>
+                Sostituzione proposta: <strong>{selectedFinding.sourceTrack.name}</strong> →{" "}
+                <strong>{selectedAlternative.track.name}</strong>.
+              </p>
+            </div>
+            <span className="optimizer-confidence optimizer-confidence-high">
+              Conferma manuale richiesta
+            </span>
+          </div>
+
+          <div className="optimizer-scan-toolbar">
+            <span>
+              {scanLoading
+                ? "Scansione " + scanProgress.completed + " / " + scanProgress.total + " playlist…"
+                : scanResults.length + " playlist con occorrenze trovate"}
+            </span>
+            <span>{editableOccurrences} occorrenze in playlist modificabili</span>
+          </div>
+
+          {scanLoading ? (
+            <div className="loading-state"><LoaderCircle className="spin" /> Ricerca globale in corso…</div>
+          ) : scanResults.length ? (
+            <>
+              <div className="optimizer-match-list">
+                {scanResults.map((scan) => {
+                  const playlistKeys = scan.matches.map(
+                    (match) => scan.playlist.id + "::" + match.position
+                  );
+                  const allSelected =
+                    playlistKeys.length > 0 &&
+                    playlistKeys.every((key) => selectedOccurrenceKeys.includes(key));
+                  return (
+                    <article className="optimizer-match-playlist" key={scan.playlist.id}>
+                      <div className="optimizer-match-playlist-header">
+                        <div>
+                          <strong>{scan.playlist.name}</strong>
+                          <span>
+                            {scan.matches.length} occorrenze ·{" "}
+                            {scan.canEdit ? "Modificabile" : "Sola lettura"}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={!scan.canEdit}
+                          onClick={() => togglePlaylistOccurrences(scan)}
+                        >
+                          {allSelected ? "Deseleziona" : "Seleziona tutte"}
+                        </button>
+                      </div>
+                      {scan.matches.map((match) => {
+                        const key = scan.playlist.id + "::" + match.position;
+                        const checked = selectedOccurrenceKeys.includes(key);
+                        return (
+                          <label
+                            className={"optimizer-match-row" + (!scan.canEdit ? " disabled" : "")}
+                            key={key}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={!scan.canEdit}
+                              onChange={() => toggleOccurrence(key)}
+                            />
+                            <span>
+                              Posizione {match.position + 1} · {match.track.name}
+                            </span>
+                            <span className={"optimizer-match-type optimizer-match-" + match.matchType}>
+                              {match.matchType === "spotify-id"
+                                ? "Spotify ID"
+                                : match.matchType === "linked"
+                                  ? "Relink Spotify"
+                                  : "ISRC · verifica"}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </article>
+                  );
+                })}
+              </div>
+
+              {scanErrors.length > 0 && (
+                <details className="optimizer-scan-errors">
+                  <summary>{scanErrors.length} playlist non analizzate</summary>
+                  {scanErrors.map((message) => <p key={message}>{message}</p>)}
+                </details>
+              )}
+
+              <div className="optimizer-safety-note">
+                <ShieldCheck size={17} />
+                <span>
+                  Le corrispondenze ISRC e quelle rilinkate non sono selezionate in automatico. Spotify documenta la rimozione tramite URI, non per singola posizione: per evitare di eliminare duplicati non selezionati, l'app blocca la modifica se non sono incluse tutte le occorrenze della stessa URI in una playlist.
+                </span>
+              </div>
+
+              <div className="optimizer-apply-row">
+                <strong>{selectedOccurrenceCount} occorrenze selezionate</strong>
+                <button
+                  type="button"
+                  className="primary-button spotify-button"
+                  disabled={applyLoading || selectedOccurrenceCount === 0 || !selectedAlternative}
+                  onClick={applySelectedReplacements}
+                >
+                  {applyLoading
+                    ? <><LoaderCircle className="spin" size={16} /> Applicazione…</>
+                    : "Conferma e applica sostituzioni"}
+                </button>
+              </div>
+            </>
+          ) : (
+            !scanLoading && (
+              <div className="empty-state">
+                Nessuna occorrenza trovata. Verifica gli errori di lettura o scegli un'altra versione.
+              </div>
+            )
+          )}
+
+          {operationResults.length > 0 && (
+            <div className="optimizer-report">
+              <h3>Report operazione</h3>
+              {operationResults.map((result, index) => (
+                <div
+                  className={"optimizer-report-row " + (result.status === "completed" ? "success" : "failure")}
+                  key={result.playlistId || result.playlistName + index}
+                >
+                  <span>{result.playlistName}</span>
+                  <strong>
+                    {result.status === "completed"
+                      ? result.replacedOccurrences + " sostituzioni verificate"
+                      : result.status === "unverified"
+                        ? "Verifica non riuscita"
+                        : "Non completata"}
+                  </strong>
+                  <small>{result.detail}</small>
+                </div>
+              ))}
+              <p className="optimizer-report-caveat">
+                L'API Spotify non offre una transazione atomica per questa sequenza. In caso di errore durante una playlist, controlla il suo contenuto prima di ripetere l'operazione.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {history.length > 0 && (
+        <section className="workflow-panel optimizer-history">
+          <details>
+            <summary>Cronologia locale delle operazioni ({history.length})</summary>
+            {history.map((entry) => (
+              <div className="optimizer-history-row" key={entry.createdAt}>
+                <span>{new Date(entry.createdAt).toLocaleString("it-IT")}</span>
+                <strong>{entry.sourceTitle} → {entry.replacementTitle}</strong>
+                <small>
+                  {entry.completed} playlist verificate · {entry.occurrences} occorrenze · {entry.failed} problemi
+                </small>
+              </div>
+            ))}
+          </details>
+        </section>
+      )}
+
+      <p className="optimizer-attribution">
+        Metadati e collegamenti del catalogo forniti da Spotify. Le versioni alternative sono suggerimenti, non equivalenze garantite salvo corrispondenza ISRC.
+      </p>
+    </div>
+  );
+}
