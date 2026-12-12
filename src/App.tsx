@@ -247,12 +247,20 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [importingConfig, setImportingConfig] = useState(false);
   const [exportingPlaylistId, setExportingPlaylistId] = useState<string | null>(null);
+  const [activeFeature, setActiveFeature] = useState<"artists" | "export">("artists");
 
   useEffect(() => {
     if (!notice) return undefined;
     const timeoutId = window.setTimeout(() => setNotice(""), 5000);
     return () => window.clearTimeout(timeoutId);
   }, [notice]);
+
+  useEffect(() => {
+    document.title =
+      activeFeature === "artists"
+        ? "Spotify Tools — Artists Playlists"
+        : "Spotify Tools — Playlist Export";
+  }, [activeFeature]);
 
   const api = useMemo(() => {
     if (!session) return null;
@@ -1045,6 +1053,35 @@ export default function App() {
           </section>
         ) : (
           <>
+            <nav className="feature-navigation" aria-label="Funzionalità">
+              <button
+                type="button"
+                className={`feature-navigation-item ${activeFeature === "artists" ? "active" : ""}`}
+                aria-pressed={activeFeature === "artists"}
+                onClick={() => setActiveFeature("artists")}
+              >
+                <span className="feature-navigation-number">01</span>
+                <span className="feature-navigation-copy">
+                  <strong>Artists Playlists</strong>
+                  <small>Organizza i brani per artista</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className={`feature-navigation-item ${activeFeature === "export" ? "active" : ""}`}
+                aria-pressed={activeFeature === "export"}
+                onClick={() => setActiveFeature("export")}
+              >
+                <span className="feature-navigation-number">02</span>
+                <span className="feature-navigation-copy">
+                  <strong>Playlist Export</strong>
+                  <small>Esporta le playlist in CSV</small>
+                </span>
+              </button>
+            </nav>
+
+            {activeFeature === "artists" ? (
+              <>
             <section className="page-heading">
               <div>
                 <div className="eyebrow"><span className="eyebrow-line" /> LA TUA LIBRERIA</div>
@@ -1153,34 +1190,20 @@ export default function App() {
                   <>
                     <div className="playlist-grid">
                       {sortedOwnedPlaylists.map((playlist) => (
-                        <div className="playlist-card-wrap" key={playlist.id}>
-                          <button
-                            className={`playlist-card ${sourceIds.includes(playlist.id) ? "selected" : ""}`}
-                            onClick={() => toggleSource(playlist.id)}
-                          >
-                            <Cover images={playlist.images} label={playlist.name} />
-                            <div className="playlist-meta">
-                              <strong>{playlist.name}</strong>
-                              <span>{playlist.items?.total ?? playlist.tracks?.total ?? "—"} elementi</span>
-                            </div>
-                            <span className="select-check">
-                              {sourceIds.includes(playlist.id) && <Check size={13} />}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            className="playlist-export-button"
-                            disabled={!api || exportingPlaylistId !== null}
-                            onClick={() => exportPlaylistCsv(playlist)}
-                            title={`Esporta “${playlist.name}” in CSV`}
-                            aria-label={`Esporta la playlist ${playlist.name} in CSV`}
-                          >
-                            {exportingPlaylistId === playlist.id
-                              ? <LoaderCircle className="spin" size={16} />
-                              : <Download size={16} />}
-                            <span>CSV</span>
-                          </button>
-                        </div>
+                        <button
+                          key={playlist.id}
+                          className={`playlist-card ${sourceIds.includes(playlist.id) ? "selected" : ""}`}
+                          onClick={() => toggleSource(playlist.id)}
+                        >
+                          <Cover images={playlist.images} label={playlist.name} />
+                          <div className="playlist-meta">
+                            <strong>{playlist.name}</strong>
+                            <span>{playlist.items?.total ?? playlist.tracks?.total ?? "—"} elementi</span>
+                          </div>
+                          <span className="select-check">
+                            {sourceIds.includes(playlist.id) && <Check size={13} />}
+                          </span>
+                        </button>
                       ))}
                     </div>
                   </>
@@ -1437,7 +1460,80 @@ export default function App() {
 
               </section>
             )}
+              </>
+            ) : (
+              <>
+                <section className="page-heading">
+                  <div>
+                    <div className="eyebrow"><span className="eyebrow-line" /> LA TUA LIBRERIA</div>
+                    <h1>Playlist <span>Export</span></h1>
+                    <p>Seleziona una playlist ed esporta tutti i suoi brani in formato CSV.</p>
+                  </div>
+                </section>
 
+                {notice && (
+                  <div className="notice toast-notice" role="status" aria-live="polite">
+                    <CheckCircle2 size={18} />
+                    <span>{notice}</span>
+                    <button onClick={() => setNotice("")} aria-label="Chiudi notifica">
+                      <X size={16} />
+                    </button>
+                  </div>
+                )}
+                {error && (
+                  <div className="error-banner">
+                    <CircleAlert size={18} />
+                    <span>{error}</span>
+                    <button onClick={() => setError("")}><X size={16} /></button>
+                  </div>
+                )}
+
+                <section className="workflow-panel">
+                  <div className="panel-heading panel-heading-split">
+                    <div className="panel-heading-copy">
+                      <h2>Esporta una playlist</h2>
+                      <p>Il CSV contiene titolo, artista, album, durata e data di uscita di ogni brano.</p>
+                    </div>
+                    <div className="panel-heading-actions">
+                      <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
+                    </div>
+                  </div>
+
+                  {loadingAccount ? (
+                    <div className="loading-state"><LoaderCircle className="spin" /> Caricamento libreria…</div>
+                  ) : ownedPlaylists.length === 0 ? (
+                    <div className="empty-state">Non sono state trovate playlist di tua proprietà.</div>
+                  ) : (
+                    <div className="playlist-grid playlist-export-grid">
+                      {sortedOwnedPlaylists.map((playlist) => (
+                        <article className="playlist-card-wrap" key={playlist.id}>
+                          <div className="playlist-card export-playlist-card">
+                            <Cover images={playlist.images} label={playlist.name} />
+                            <div className="playlist-meta">
+                              <strong>{playlist.name}</strong>
+                              <span>{playlist.items?.total ?? playlist.tracks?.total ?? "—"} brani</span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="playlist-export-button"
+                            disabled={!api || exportingPlaylistId !== null}
+                            onClick={() => exportPlaylistCsv(playlist)}
+                            title={`Esporta “${playlist.name}” in CSV`}
+                            aria-label={`Esporta la playlist ${playlist.name} in CSV`}
+                          >
+                            {exportingPlaylistId === playlist.id
+                              ? <LoaderCircle className="spin" size={16} />
+                              : <Download size={16} />}
+                            <span>CSV</span>
+                          </button>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
           </>
         )}
       </main>
