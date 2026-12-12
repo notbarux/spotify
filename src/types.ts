@@ -26,7 +26,7 @@ export interface SpotifyUser {
 export interface SpotifyPlaylist {
   id: string;
   name: string;
-  owner?: Pick<SpotifyUser, "id"> | null;
+  owner?: Pick<SpotifyUser, "id" | "display_name"> | null;
   images?: SpotifyImage[];
   snapshot_id?: string;
   collaborative?: boolean;

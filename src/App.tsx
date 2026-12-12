@@ -1,4 +1,5 @@
 import packageJson from "../package.json";
+import PlaylistOptimizer from "./PlaylistOptimizer";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import {
   ArrowDown,
@@ -247,7 +248,7 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [importingConfig, setImportingConfig] = useState(false);
   const [exportingPlaylistId, setExportingPlaylistId] = useState<string | null>(null);
-  const [activeFeature, setActiveFeature] = useState<"artists" | "export">("artists");
+  const [activeFeature, setActiveFeature] = useState<"artists" | "export" | "optimizer">("artists");
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -259,7 +260,9 @@ export default function App() {
     document.title =
       activeFeature === "artists"
         ? "Spotify Tools — Artists Playlists"
-        : "Spotify Tools — Playlist Export";
+        : activeFeature === "export"
+          ? "Spotify Tools — Playlist Export"
+          : "Spotify Tools — Playlist Optimizer";
   }, [activeFeature]);
 
   const api = useMemo(() => {
@@ -1082,6 +1085,18 @@ export default function App() {
                   <small>Esporta le playlist in CSV</small>
                 </span>
               </button>
+              <button
+                type="button"
+                className={`feature-navigation-item ${activeFeature === "optimizer" ? "active" : ""}`}
+                aria-pressed={activeFeature === "optimizer"}
+                onClick={() => setActiveFeature("optimizer")}
+              >
+                <span className="feature-navigation-number">03</span>
+                <span className="feature-navigation-copy">
+                  <strong>Playlist Optimizer</strong>
+                  <small>Analizza e sostituisci versioni</small>
+                </span>
+              </button>
             </nav>
 
             {activeFeature === "artists" ? (
@@ -1465,7 +1480,7 @@ export default function App() {
               </section>
             )}
               </>
-            ) : (
+            ) : activeFeature === "export" ? (
               <>
                 <section className="page-heading">
                   <div>
@@ -1535,6 +1550,12 @@ export default function App() {
                   )}
                 </section>
               </>
+            ) : (
+              <PlaylistOptimizer
+                api={api}
+                playlists={playlists}
+                userId={user?.id || ""}
+              />
             )}
           </>
         )}

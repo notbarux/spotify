@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -69,7 +69,7 @@ function SpotifyTrackLink({
   children,
 }: {
   track: SpotifyTrack;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   const url = track.external_urls?.spotify ||
     (track.id ? "https://open.spotify.com/track/" + track.id : "");
@@ -190,12 +190,16 @@ export default function PlaylistOptimizer({
   }
 
   async function prepareGlobalReplacement(finding: OptimizerFinding): Promise<void> {
-    if (!api || !finding.recommendation || finding.recommendation.confidence === "bassa") return;
+    const chosenAlternative =
+      finding.alternatives.find(
+        (alternative) => alternative.track.id === selectedAlternativeIds[finding.id]
+      ) || finding.recommendation;
+    if (!api || !chosenAlternative || chosenAlternative.confidence === "bassa") return;
 
     setSelectedFindingId(finding.id);
     setSelectedAlternativeIds((current) => ({
       ...current,
-      [finding.id]: current[finding.id] || finding.recommendation?.track.id || "",
+      [finding.id]: chosenAlternative.track.id,
     }));
     setScanLoading(true);
     setScanResults([]);
@@ -551,6 +555,33 @@ export default function PlaylistOptimizer({
                   )}
 
                   <p className="optimizer-reason">{finding.reason}</p>
+
+                  {finding.alternatives.filter((alternative) => alternative.confidence !== "bassa").length > 1 && (
+                    <label className="optimizer-version-picker">
+                      <span>Versione da usare</span>
+                      <select
+                        value={
+                          selectedAlternativeIds[finding.id] ||
+                          finding.recommendation?.track.id ||
+                          ""
+                        }
+                        onChange={(event) =>
+                          setSelectedAlternativeIds((current) => ({
+                            ...current,
+                            [finding.id]: event.target.value,
+                          }))
+                        }
+                      >
+                        {finding.alternatives
+                          .filter((alternative) => alternative.confidence !== "bassa")
+                          .map((alternative) => (
+                            <option key={alternative.track.id} value={alternative.track.id}>
+                              {alternative.track.album?.name || alternative.track.name} · {alternative.confidence}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
 
                   {finding.alternatives.length > 1 && (
                     <details className="optimizer-alternatives">
