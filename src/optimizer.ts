@@ -244,14 +244,18 @@ function compareCandidate(
 
 function candidateRank(alternative: OptimizerAlternative): number {
   const albumType = alternative.track.album?.album_type;
-  const albumRank = albumType === "album" ? 0 : 1;
+  const albumRank =
+    albumType === "compilation" ? 0 :
+    albumType === "single" ? 1 :
+    albumType === "ep" ? 2 :
+    albumType === "album" ? 3 : 4;
   const confidenceRank =
     alternative.confidence === "alta" ? 0 : alternative.confidence === "media" ? 1 : 2;
   return confidenceRank * 10 + albumRank;
 }
 
 const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v4:";
-const OPTIMIZER_RECOMMENDATION_POLICY_VERSION = 2;
+const OPTIMIZER_RECOMMENDATION_POLICY_VERSION = 3;
 const OPTIMIZER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const OPTIMIZER_CACHE_DB_NAME = "spotify-tools-optimizer";
 const OPTIMIZER_CACHE_DB_VERSION = 2;
@@ -996,12 +1000,7 @@ export async function analyzePlaylistTracks(
             }
           });
 
-          const sourceIsAlbum = track.album?.album_type === "album";
           const alternatives = [...alternativesById.values()]
-            .filter((alternative) =>
-              alternative.track.album?.album_type !== "compilation" &&
-              (!sourceIsAlbum || alternative.track.album?.album_type === "album")
-            )
             .sort(
             (left, right) =>
               candidateRank(left) - candidateRank(right) ||
@@ -1010,12 +1009,6 @@ export async function analyzePlaylistTracks(
           );
 
           const recommendation =
-            alternatives.find(
-              (alternative) =>
-                alternative.confidence !== "bassa" &&
-                (alternative.track.album?.album_type === "album" ||
-                  alternative.track.album?.album_type === "compilation")
-            ) ||
             alternatives.find((alternative) => alternative.confidence !== "bassa") ||
             null;
 
