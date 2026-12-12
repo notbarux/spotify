@@ -122,7 +122,12 @@ function compareCandidate(
   source: SpotifyTrack,
   candidate: SpotifyTrack
 ): OptimizerAlternative | null {
-  if (!candidate.id || candidate.id === source.id || !candidate.uri) return null;
+  if (
+    !candidate.id ||
+    candidate.id === source.id ||
+    !candidate.uri ||
+    candidate.uri === source.uri
+  ) return null;
 
   const sourceIsrc = source.external_ids?.isrc?.toUpperCase();
   const candidateIsrc = candidate.external_ids?.isrc?.toUpperCase();
@@ -554,6 +559,12 @@ export async function replacePlaylistOccurrences(
     }
     selectedUris.add(track.uri);
   });
+
+  if (selectedUris.has(replacementTrack.uri)) {
+    throw new Error(
+      "La URI sostitutiva coincide con una delle URI originali da rimuovere. Operazione bloccata per evitare di eliminare anche la nuova traccia."
+    );
+  }
 
   // Spotify's documented remove operation targets URIs, not an individual
   // duplicate position. Never proceed if a URI has unselected occurrences.

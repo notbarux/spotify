@@ -796,7 +796,11 @@ export default function PlaylistOptimizer({
                           <strong>{scan.playlist.name}</strong>
                           <span>
                             {scan.matches.length} occorrenze ·{" "}
-                            {scan.canEdit ? "Modificabile" : "Sola lettura"}
+                            {scan.playlist.owner?.id === userId
+                              ? "Di tua proprietà"
+                              : scan.canEdit
+                                ? "Collaborativa · permessi da verificare"
+                                : "Sola lettura"}
                           </span>
                         </div>
                         <button
@@ -870,9 +874,17 @@ export default function PlaylistOptimizer({
             </>
           ) : (
             !scanLoading && (
-              <div className="empty-state">
-                Nessuna occorrenza trovata. Verifica gli errori di lettura o scegli un'altra versione.
-              </div>
+              <>
+                {scanErrors.length > 0 && (
+                  <details className="optimizer-scan-errors" open>
+                    <summary>{scanErrors.length} playlist non analizzate</summary>
+                    {scanErrors.map((message) => <p key={message}>{message}</p>)}
+                  </details>
+                )}
+                <div className="empty-state">
+                  Nessuna occorrenza trovata. Verifica gli eventuali errori di lettura o scegli un'altra versione.
+                </div>
+              </>
             )
           )}
 
