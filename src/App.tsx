@@ -208,6 +208,26 @@ function Cover({ images, label, small = false }: { images?: SpotifyImage[]; labe
   );
 }
 
+function formatTrackDuration(durationMs?: number): string {
+  if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs < 0) {
+    return "";
+  }
+
+  const totalSeconds = Math.floor(durationMs / 1000);
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  if (totalMinutes >= 60) {
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = String(totalMinutes % 60).padStart(2, "0");
+    return hours + ":" + minutes + ":" + seconds;
+  }
+  return totalMinutes + ":" + seconds;
+}
+
+function escapeCsvCell(value: string | number | null | undefined): string {
+  return '"' + String(value ?? "").replace(/"/g, '""') + '"';
+}
+
 export default function App() {
   const [session, setSession] = useState<SpotifySession | null>(getStoredSession);
   const [user, setUser] = useState<SpotifyUser | null>(null);
@@ -226,6 +246,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [importingConfig, setImportingConfig] = useState(false);
+  const [exportingPlaylistId, setExportingPlaylistId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -400,6 +421,74 @@ export default function App() {
     );
     setBulkPreview(null);
     setAssignments([]);
+  }
+
+  async function exportPlaylistCsv(playlist: SpotifyPlaylist): Promise<void> {
+    if (!api || exportingPlaylistId) return;
+
+    setExportingPlaylistId(playlist.id);
+    setError("");
+    setNotice("");
+
+    try {
+      const playlistItems = await api.getPlaylistItems(playlist.id);
+      const csvRows: string[][] = [[
+        "Titolo",
+        "Artista",
+        "Album",
+        "Durata",
+        "Data di uscita",
+      ]];
+      let skippedItems = 0;
+
+      playlistItems.forEach((playlistItem) => {
+        const track = getTrackFromPlaylistItem(playlistItem);
+        if (!track) {
+          skippedItems += 1;
+          return;
+        }
+
+        csvRows.push([
+          track.name || "",
+          (track.artists || []).map((artist) => artist.name).join(", "),
+          track.album?.name || "",
+          formatTrackDuration(track.duration_ms),
+          track.album?.release_date || "",
+        ]);
+      });
+
+      const csvContent =
+        "\uFEFF" +
+        csvRows
+          .map((row) => row.map(escapeCsvCell).join(","))
+          .join("\r\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const safePlaylistName =
+        playlist.name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "-").trim() || "playlist";
+      link.href = objectUrl;
+      link.download = safePlaylistName + ".csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+      const exportedTracks = csvRows.length - 1;
+      setNotice(
+        exportedTracks +
+          " brani esportati da “" +
+          playlist.name +
+          "” in CSV." +
+          (skippedItems
+            ? " " + skippedItems + " elementi locali, non musicali o non disponibili esclusi."
+            : "")
+      );
+    } catch (exportError) {
+      setError("Esportazione CSV non riuscita: " + exportError.message);
+    } finally {
+      setExportingPlaylistId(null);
+    }
   }
 
   function toggleArtist(id: string): void {
@@ -1064,20 +1153,34 @@ export default function App() {
                   <>
                     <div className="playlist-grid">
                       {sortedOwnedPlaylists.map((playlist) => (
-                        <button
-                          key={playlist.id}
-                          className={`playlist-card ${sourceIds.includes(playlist.id) ? "selected" : ""}`}
-                          onClick={() => toggleSource(playlist.id)}
-                        >
-                          <Cover images={playlist.images} label={playlist.name} />
-                          <div className="playlist-meta">
-                            <strong>{playlist.name}</strong>
-                            <span>{playlist.items?.total ?? playlist.tracks?.total ?? "—"} elementi</span>
-                          </div>
-                          <span className="select-check">
-                            {sourceIds.includes(playlist.id) && <Check size={13} />}
-                          </span>
-                        </button>
+                        <div className="playlist-card-wrap" key={playlist.id}>
+                          <button
+                            className={`playlist-card ${sourceIds.includes(playlist.id) ? "selected" : ""}`}
+                            onClick={() => toggleSource(playlist.id)}
+                          >
+                            <Cover images={playlist.images} label={playlist.name} />
+                            <div className="playlist-meta">
+                              <strong>{playlist.name}</strong>
+                              <span>{playlist.items?.total ?? playlist.tracks?.total ?? "—"} elementi</span>
+                            </div>
+                            <span className="select-check">
+                              {sourceIds.includes(playlist.id) && <Check size={13} />}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="playlist-export-button"
+                            disabled={!api || exportingPlaylistId !== null}
+                            onClick={() => exportPlaylistCsv(playlist)}
+                            title={`Esporta “${playlist.name}” in CSV`}
+                            aria-label={`Esporta la playlist ${playlist.name} in CSV`}
+                          >
+                            {exportingPlaylistId === playlist.id
+                              ? <LoaderCircle className="spin" size={16} />
+                              : <Download size={16} />}
+                            <span>CSV</span>
+                          </button>
+                        </div>
                       ))}
                     </div>
                   </>

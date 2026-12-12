@@ -39,8 +39,11 @@ export interface SpotifyTrack {
   uri: string;
   type: string;
   name: string;
+  duration_ms?: number;
   artists?: SpotifyArtist[];
   album?: {
+    name?: string;
+    release_date?: string;
     images?: SpotifyImage[];
   };
 }
