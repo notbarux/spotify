@@ -46,6 +46,7 @@ type OptimizerFilter =
   | "all"
   | "single"
   | "editions"
+  | "variants"
   | "high"
   | "review";
 
@@ -137,6 +138,7 @@ export default function PlaylistOptimizer({
     return analysisFindings.filter((finding) => {
       if (filter === "single") return finding.category === "single-in-album";
       if (filter === "editions") return finding.category === "same-recording";
+      if (filter === "variants") return finding.category === "possible-version";
       if (filter === "high") return finding.confidence === "alta";
       if (filter === "review") return finding.confidence === "media" || finding.confidence === "bassa";
       return true;
@@ -553,6 +555,7 @@ export default function PlaylistOptimizer({
               <option value="all">Tutte le tracce analizzate</option>
               <option value="single">Singoli presenti anche in album</option>
               <option value="editions">Stessa registrazione / edizioni</option>
+              <option value="variants">Remix e versioni alternative</option>
               <option value="high">Affidabilità alta</option>
               <option value="review">Da verificare</option>
             </select>
@@ -600,21 +603,51 @@ export default function PlaylistOptimizer({
                   {finding.recommendation ? (
                     <div className="optimizer-comparison">
                       <div className="optimizer-version">
-                        <small>VERSIONE ATTUALE</small>
-                        <strong>{albumTypeLabel(finding.sourceTrack.album?.album_type)}</strong>
-                        <span>{finding.sourceTrack.album?.name || "Album sconosciuto"}</span>
-                        <span>{finding.sourceTrack.album?.release_date || "Data non disponibile"}</span>
+                        <div className="optimizer-version-header">
+                          <span className="optimizer-version-cover">
+                            {finding.sourceTrack.album?.images?.[0]?.url
+                              ? <img src={finding.sourceTrack.album.images[0].url} alt="" />
+                              : <Disc3 size={20} />}
+                          </span>
+                          <div>
+                            <small>VERSIONE ATTUALE</small>
+                            <strong>{albumTypeLabel(finding.sourceTrack.album?.album_type)}</strong>
+                            <span>{finding.sourceTrack.album?.name || "Album sconosciuto"}</span>
+                            <span>{finding.sourceTrack.album?.release_date || "Data non disponibile"}</span>
+                          </div>
+                        </div>
+                        <div className="optimizer-version-metadata">
+                          <span>Spotify ID: {finding.sourceTrack.id}</span>
+                          <span>ISRC: {finding.sourceTrack.external_ids?.isrc || "Non disponibile"}</span>
+                          <span>Durata: {durationLabel(finding.sourceTrack.duration_ms)} · Explicit: {finding.sourceTrack.explicit ? "Sì" : "No"}</span>
+                          <span>Artisti: {(finding.sourceTrack.artists || []).map((artist) => artist.name).join(", ")}</span>
+                        </div>
                       </div>
                       <div className="optimizer-comparison-arrow"><ArrowRightLeft size={17} /></div>
                       <div className="optimizer-version optimizer-version-recommended">
-                        <small>VERSIONE CONSIGLIATA</small>
-                        <strong>
-                          <SpotifyTrackLink track={finding.recommendation.track}>
-                            {albumTypeLabel(finding.recommendation.track.album?.album_type)}
-                          </SpotifyTrackLink>
-                        </strong>
-                        <span>{finding.recommendation.track.album?.name || "Album sconosciuto"}</span>
-                        <span>{finding.recommendation.track.album?.release_date || "Data non disponibile"}</span>
+                        <div className="optimizer-version-header">
+                          <span className="optimizer-version-cover">
+                            {finding.recommendation.track.album?.images?.[0]?.url
+                              ? <img src={finding.recommendation.track.album.images[0].url} alt="" />
+                              : <Disc3 size={20} />}
+                          </span>
+                          <div>
+                            <small>VERSIONE CONSIGLIATA</small>
+                            <strong>
+                              <SpotifyTrackLink track={finding.recommendation.track}>
+                                {finding.recommendation.track.name}
+                              </SpotifyTrackLink>
+                            </strong>
+                            <span>{albumTypeLabel(finding.recommendation.track.album?.album_type)} · {finding.recommendation.track.album?.name || "Album sconosciuto"}</span>
+                            <span>{finding.recommendation.track.album?.release_date || "Data non disponibile"}</span>
+                          </div>
+                        </div>
+                        <div className="optimizer-version-metadata">
+                          <span>Spotify ID: {finding.recommendation.track.id}</span>
+                          <span>ISRC: {finding.recommendation.track.external_ids?.isrc || "Non disponibile"}</span>
+                          <span>Durata: {durationLabel(finding.recommendation.track.duration_ms)} · Explicit: {finding.recommendation.track.explicit ? "Sì" : "No"}</span>
+                          <span>Artisti: {(finding.recommendation.track.artists || []).map((artist) => artist.name).join(", ")}</span>
+                        </div>
                       </div>
                     </div>
                   ) : (

@@ -206,7 +206,7 @@ main { width: min(100% - 40px, 1280px); margin: 0 auto; padding-bottom: 32px; fl
 code { font-family: var(--mono); color: #75e697; }
 .feature-navigation {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin: 32px 0 0;
   padding: 7px;
@@ -249,6 +249,10 @@ code { font-family: var(--mono); color: #75e697; }
 }
 .feature-navigation-copy strong { font-size: 12px; font-weight: 800; }
 .feature-navigation-copy small { color: #98a59c; font-size: 10px; }
+@media (max-width: 760px) {
+  .feature-navigation { grid-template-columns: 1fr; }
+  .feature-navigation-item { min-height: 54px; }
+}
 .export-playlist-card { cursor: default; }
 .page-heading {
   display: flex;
@@ -1011,3 +1015,30 @@ input, select, textarea { color-scheme: dark; }
   .optimizer-match-type { margin-left: 24px; }
   .optimizer-match-playlist-header { align-items: flex-start; }
 }
+
+.optimizer-version-header { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.optimizer-version-header > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.optimizer-version-cover {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 7px;
+  background: #284631;
+  color: #75e697;
+}
+.optimizer-version-cover img { width: 100%; height: 100%; object-fit: cover; }
+.optimizer-version-metadata {
+  display: grid;
+  gap: 4px;
+  padding-top: 9px;
+  border-top: 1px solid #354038;
+}
+.optimizer-version-metadata span {
+  color: #98a59c;
+  font: 9px var(--mono);
+  overflow-wrap: anywhere;
+}
+.optimizer-restore-button { justify-self: start; padding: 6px 11px; font-size: 10px; }
