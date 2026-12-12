@@ -312,15 +312,24 @@ export class SpotifyApi {
     );
   }
 
-  searchTracks(query: string): Promise<SpotifyTrack[]> {
+  async searchTracks(query: string): Promise<SpotifyTrack[]> {
     const params = new URLSearchParams({
       q: query,
       type: "track",
       limit: "10",
     });
-    return this.request<{ tracks?: { items?: SpotifyTrack[] } }>(
-      "/search?" + params.toString()
-    ).then((result) => result.tracks?.items || []);
+    let nextUrl: string | null = API_BASE + "/search?" + params.toString();
+    const tracks: SpotifyTrack[] = [];
+
+    while (nextUrl) {
+      const result = await this.request<{
+        tracks?: { items?: SpotifyTrack[]; next?: string | null };
+      }>(nextUrl);
+      tracks.push(...(result.tracks?.items || []));
+      nextUrl = result.tracks?.next || null;
+    }
+
+    return tracks;
   }
 
   async addItemAtPosition(
