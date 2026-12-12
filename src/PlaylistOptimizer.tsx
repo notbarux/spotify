@@ -4,6 +4,7 @@ import {
   ArrowRightLeft,
   CheckCircle2,
   Disc3,
+  Download,
   LoaderCircle,
   Search,
   ShieldCheck,
@@ -12,6 +13,7 @@ import {
 import { SpotifyApi, SpotifyApiRequestError } from "./spotify";
 import {
   analyzePlaylistTracks,
+  exportOptimizerCache,
   getOptimizerOperations,
   recoverOptimizerOperation,
   replacePlaylistOccurrences,
@@ -187,6 +189,7 @@ export default function PlaylistOptimizer({
   const [error, setError] = useState("");
   const [history, setHistory] = useState<OptimizerHistoryEntry[]>(() => readHistory(userId));
   const [restoringHistoryId, setRestoringHistoryId] = useState<string | null>(null);
+  const [cacheExportLoading, setCacheExportLoading] = useState(false);
 
 
   useEffect(() => {
@@ -655,6 +658,36 @@ export default function PlaylistOptimizer({
     setApplyLoading(false);
   }
 
+
+  async function downloadOptimizerCache(): Promise<void> {
+    if (cacheExportLoading) return;
+    setCacheExportLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      const cacheExport = await exportOptimizerCache();
+      const blob = new Blob([JSON.stringify(cacheExport, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "spotify-optimizer-cache-" +
+        new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice("Esportazione cache completata: " +
+        cacheExport.entryCount + " voci incluse nel file JSON.");
+    } catch (exportError) {
+      setError("Esportazione cache non riuscita: " +
+        (exportError instanceof Error ? exportError.message : String(exportError)));
+    } finally {
+      setCacheExportLoading(false);
+    }
+  }
+
   async function restoreHistoryEntry(entry: OptimizerHistoryEntry): Promise<void> {
     if (!api || restoringHistoryId) return;
     const plans = entry.undoPlans || [];
@@ -833,6 +866,16 @@ export default function PlaylistOptimizer({
         )}
 
         <div className="optimizer-action-row">
+          <button
+            type="button"
+            className="secondary-button optimizer-cache-export-button"
+            disabled={cacheExportLoading}
+            onClick={downloadOptimizerCache}
+          >
+            {cacheExportLoading
+              ? <><LoaderCircle className="spin" size={15} /> Esportazione…</>
+              : <><Download size={15} /> Esporta cache JSON</>}
+          </button>
           <button
             type="button"
             className="primary-button"
