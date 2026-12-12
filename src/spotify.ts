@@ -293,6 +293,54 @@ export class SpotifyApi {
     );
   }
 
+  getPlaylistDetails(playlistId: string): Promise<SpotifyPlaylist> {
+    return this.request<SpotifyPlaylist>(
+      "/playlists/" + encodeURIComponent(playlistId)
+    );
+  }
+
+  searchTracks(query: string): Promise<SpotifyTrack[]> {
+    const params = new URLSearchParams({
+      q: query,
+      type: "track",
+      limit: "10",
+    });
+    return this.request<{ tracks?: { items?: SpotifyTrack[] } }>(
+      "/search?" + params.toString()
+    ).then((result) => result.tracks?.items || []);
+  }
+
+  async addItemAtPosition(
+    playlistId: string,
+    uri: string,
+    position: number
+  ): Promise<{ snapshot_id: string }> {
+    return this.request<{ snapshot_id: string }>(
+      "/playlists/" + encodeURIComponent(playlistId) + "/items",
+      {
+        method: "POST",
+        body: JSON.stringify({ uris: [uri], position }),
+      }
+    );
+  }
+
+  removePlaylistItems(
+    playlistId: string,
+    uris: string[],
+    snapshotId: string
+  ): Promise<{ snapshot_id: string }> {
+    return this.request<{ snapshot_id: string }>(
+      "/playlists/" + encodeURIComponent(playlistId) + "/items",
+      {
+        method: "DELETE",
+        body: JSON.stringify({
+          items: [...new Set(uris)].map((uri) => ({ uri })),
+          snapshot_id: snapshotId,
+        }),
+      }
+    );
+  }
+
   async addItemsToPlaylist(playlistId: string, uris: string[]): Promise<void> {
     for (let index = 0; index < uris.length; index += 100) {
       await this.request<null>(
