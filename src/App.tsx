@@ -442,6 +442,8 @@ export default function App() {
       const playlistItems = await api.getPlaylistItems(playlist.id);
       const csvRows: string[][] = [[
         "Titolo",
+        "Spotify ID",
+        "ISRC",
         "Artista",
         "Album",
         "Durata",
@@ -458,6 +460,8 @@ export default function App() {
 
         csvRows.push([
           track.name || "",
+          track.id || "",
+          track.external_ids?.isrc || "",
           (track.artists || []).map((artist) => artist.name).join(", "),
           track.album?.name || "",
           formatTrackDuration(track.duration_ms),
