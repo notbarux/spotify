@@ -525,3 +525,92 @@ test("recovery reconciles a POST that Spotify accepted but whose response was lo
   assert.equal(api.addCalls.length, 1, "recovery must not duplicate an accepted insert");
   assert.equal(operations[0].status, "completed");
 });
+
+
+test("album-track recommendations only use complete album editions, never compilations", async () => {
+  const source = track("source-album", "Song");
+  source.album = { ...source.album, album_type: "album" };
+  source.external_ids = { isrc: "USABC2600001" };
+
+  const compilation = track("compilation-version", "Song");
+  compilation.album = { ...compilation.album, album_type: "compilation" };
+  compilation.external_ids = { isrc: "USABC2600001" };
+
+  const deluxeEdition = track("deluxe-edition", "Song");
+  deluxeEdition.album = {
+    ...deluxeEdition.album,
+    id: "album-deluxe",
+    name: "Original Album (Deluxe Edition)",
+    album_type: "album",
+  };
+  deluxeEdition.external_ids = { isrc: "USABC2600001" };
+
+  const api = {
+    getRequestMetrics: () => ({
+      totalRequests: 1,
+      searchRequests: 1,
+      rateLimitResponses: 0,
+      quotaExceededResponses: 0,
+      retries: 0,
+    }),
+    searchTracks: async () => ({
+      tracks: [compilation, deluxeEdition],
+      pages: 1,
+      truncated: false,
+      bestMatchIncluded: false,
+    }),
+  } as unknown as SpotifyApi;
+
+  const findings = await analyzePlaylistTracks(
+    api,
+    [{ item: source }],
+    undefined,
+    { batchSize: 25, maxSearchPages: 1 }
+  );
+  const finding = findings[0];
+
+  assert.equal(finding.recommendation?.track.id, "deluxe-edition");
+  assert.ok(finding.alternatives.some((item) => item.track.id === "deluxe-edition"));
+  assert.ok(
+    finding.alternatives.every((item) => item.track.album?.album_type !== "compilation"),
+    "compilations must not be offered as alternatives"
+  );
+});
+
+test("album-track analysis leaves the source unchanged when only a compilation is found", async () => {
+  const source = track("source-album-only-compilation", "Song");
+  source.album = { ...source.album, album_type: "album" };
+  source.external_ids = { isrc: "USABC2600002" };
+
+  const compilation = track("compilation-only", "Song");
+  compilation.album = { ...compilation.album, album_type: "compilation" };
+  compilation.external_ids = { isrc: "USABC2600002" };
+
+  const api = {
+    getRequestMetrics: () => ({
+      totalRequests: 2,
+      searchRequests: 2,
+      rateLimitResponses: 0,
+      quotaExceededResponses: 0,
+      retries: 0,
+    }),
+    searchTracks: async () => ({
+      tracks: [compilation],
+      pages: 1,
+      truncated: false,
+      bestMatchIncluded: false,
+    }),
+  } as unknown as SpotifyApi;
+
+  const findings = await analyzePlaylistTracks(
+    api,
+    [{ item: source }],
+    undefined,
+    { batchSize: 25, maxSearchPages: 1 }
+  );
+  const finding = findings[0];
+
+  assert.equal(finding.recommendation, null);
+  assert.equal(finding.category, "unresolved");
+  assert.equal(finding.alternatives.length, 0);
+});

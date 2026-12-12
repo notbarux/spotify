@@ -244,14 +244,14 @@ function compareCandidate(
 
 function candidateRank(alternative: OptimizerAlternative): number {
   const albumType = alternative.track.album?.album_type;
-  const albumRank = albumType === "album" ? 0 : albumType === "compilation" ? 1 : 2;
+  const albumRank = albumType === "album" ? 0 : 1;
   const confidenceRank =
     alternative.confidence === "alta" ? 0 : alternative.confidence === "media" ? 1 : 2;
   return confidenceRank * 10 + albumRank;
 }
 
-const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v3:";
-const LEGACY_OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v2:";
+const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v4:";
+const OPTIMIZER_RECOMMENDATION_POLICY_VERSION = 2;
 const OPTIMIZER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const OPTIMIZER_CACHE_DB_NAME = "spotify-tools-optimizer";
 const OPTIMIZER_CACHE_DB_VERSION = 2;
@@ -261,6 +261,7 @@ const OPTIMIZER_OPERATION_FALLBACK_KEY = "spotify-tools-optimizer-operations:v1"
 
 interface CachedOptimizerFinding {
   cachedAt: number;
+  recommendationPolicyVersion: number;
   alternatives: OptimizerAlternative[];
   recommendationId: string | null;
   category: OptimizerFinding["category"];
@@ -372,6 +373,7 @@ function isFreshCachedFinding(
 ): cached is CachedOptimizerFinding {
   return Boolean(
     cached &&
+    cached.recommendationPolicyVersion === OPTIMIZER_RECOMMENDATION_POLICY_VERSION &&
     Number.isFinite(cached.cachedAt) &&
     Date.now() - cached.cachedAt < OPTIMIZER_CACHE_TTL_MS &&
     Array.isArray(cached.alternatives)
@@ -395,10 +397,7 @@ async function readCachedFinding(track: SpotifyTrack): Promise<CachedOptimizerFi
   }
 
   try {
-    const keys = [
-      OPTIMIZER_CACHE_PREFIX + track.id,
-      LEGACY_OPTIMIZER_CACHE_PREFIX + track.id,
-    ];
+    const keys = [OPTIMIZER_CACHE_PREFIX + track.id];
     for (const key of keys) {
       const cached = JSON.parse(localStorage.getItem(key) || "null") as CachedOptimizerFinding | null;
       if (!cached) continue;
@@ -439,6 +438,7 @@ async function writeCachedFinding(
   try {
     const cached: CachedOptimizerFinding = {
       cachedAt: Date.now(),
+      recommendationPolicyVersion: OPTIMIZER_RECOMMENDATION_POLICY_VERSION,
       alternatives: finding.alternatives.slice(0, 10),
       recommendationId: finding.recommendation?.track.id || null,
       category: finding.category,
@@ -905,8 +905,7 @@ export async function analyzePlaylistTracks(
           const hasAlternativeAlbum = catalogTracks.some(
             (candidate) =>
               candidate.id !== track.id &&
-              (candidate.album?.album_type === "album" ||
-                candidate.album?.album_type === "compilation")
+              candidate.album?.album_type === "album"
           );
 
           if (!hasAlternativeAlbum) {
@@ -932,7 +931,13 @@ export async function analyzePlaylistTracks(
             }
           });
 
-          const alternatives = [...alternativesById.values()].sort(
+          const sourceIsAlbum = track.album?.album_type === "album";
+          const alternatives = [...alternativesById.values()]
+            .filter((alternative) =>
+              alternative.track.album?.album_type !== "compilation" &&
+              (!sourceIsAlbum || alternative.track.album?.album_type === "album")
+            )
+            .sort(
             (left, right) =>
               candidateRank(left) - candidateRank(right) ||
               Math.abs((track.duration_ms || 0) - (left.track.duration_ms || 0)) -
