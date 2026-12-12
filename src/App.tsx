@@ -1506,13 +1506,11 @@ export default function App() {
                   ) : (
                     <div className="playlist-grid playlist-export-grid">
                       {sortedOwnedPlaylists.map((playlist) => (
-                        <article className="playlist-card-wrap" key={playlist.id}>
-                          <div className="playlist-card export-playlist-card">
-                            <Cover images={playlist.images} label={playlist.name} />
-                            <div className="playlist-meta">
-                              <strong>{playlist.name}</strong>
-                              <span>{playlist.items?.total ?? playlist.tracks?.total ?? "—"} brani</span>
-                            </div>
+                        <article className="playlist-card export-playlist-card" key={playlist.id}>
+                          <Cover images={playlist.images} label={playlist.name} />
+                          <div className="playlist-meta">
+                            <strong>{playlist.name}</strong>
+                            <span>{playlist.items?.total ?? playlist.tracks?.total ?? "—"} brani</span>
                           </div>
                           <button
                             type="button"
@@ -1521,11 +1519,11 @@ export default function App() {
                             onClick={() => exportPlaylistCsv(playlist)}
                             title={`Esporta “${playlist.name}” in CSV`}
                             aria-label={`Esporta la playlist ${playlist.name} in CSV`}
+                            aria-busy={exportingPlaylistId === playlist.id}
                           >
                             {exportingPlaylistId === playlist.id
-                              ? <LoaderCircle className="spin" size={16} />
-                              : <Download size={16} />}
-                            <span>CSV</span>
+                              ? <LoaderCircle className="spin" size={17} />
+                              : <Download size={17} />}
                           </button>
                         </article>
                       ))}

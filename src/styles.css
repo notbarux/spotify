@@ -338,27 +338,34 @@ code { font-family: var(--mono); color: #75e697; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .playlist-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.playlist-card-wrap { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
-.playlist-card-wrap .playlist-card { flex: 1; min-width: 0; }
+.export-playlist-card { cursor: default; }
+.export-playlist-card:hover {
+  border-color: #364138;
+  background: #1a211c;
+  transform: none;
+  box-shadow: none;
+}
 .playlist-export-button {
-  width: 48px;
+  width: 38px;
+  height: 38px;
   flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 7px 4px;
-  border: 1px solid #347a47;
-  border-radius: 12px;
-  background: #18251c;
-  color: #b6efc4;
-  font: 700 9px var(--mono);
-  transition: border-color .16s, background .16s;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid #536459;
+  border-radius: 10px;
+  background: transparent;
+  color: #c1ccc4;
+  transition: border-color .16s, background .16s, color .16s;
 }
 .playlist-export-button:hover:not(:disabled) {
-  border-color: #1ed760;
+  border-color: #75e697;
   background: #203d2a;
+  color: #75e697;
+}
+.playlist-export-button:disabled {
+  cursor: not-allowed;
 }
 .playlist-card {
   position: relative;
