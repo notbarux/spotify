@@ -203,8 +203,7 @@ function readCachedFinding(track: SpotifyTrack): CachedOptimizerFinding | null {
       if (cached) localStorage.removeItem(key);
       return null;
     }
-    const cachedIsrc = cached.alternatives[0]?.track?.id;
-    if (!Array.isArray(cached.alternatives) || !cachedIsrc) return null;
+    if (!Array.isArray(cached.alternatives)) return null;
     return cached;
   } catch {
     return null;
@@ -561,6 +560,14 @@ export async function replacePlaylistOccurrences(
       insertedCopies += 1;
     }
 
+    const beforeRemoval = await api.getPlaylistDetails(scan.playlist.id);
+    if (beforeRemoval.snapshot_id !== snapshotId) {
+      throw new Error(
+        "La playlist è cambiata durante l'inserimento delle versioni sostitutive. " +
+          "Le originali non sono state rimosse; controlla i duplicati prima di riprovare."
+      );
+    }
+
     const removalResponse = await api.removePlaylistItems(
       scan.playlist.id,
       [...selectedUris],
@@ -656,6 +663,13 @@ export async function restorePlaylistReplacement(
       );
       snapshotId = response.snapshot_id;
       restoredCopies += 1;
+    }
+
+    const beforeRemoval = await api.getPlaylistDetails(plan.playlistId);
+    if (beforeRemoval.snapshot_id !== snapshotId) {
+      throw new Error(
+        "La playlist è cambiata durante il ripristino. Le versioni originali reinserite potrebbero essere presenti insieme alla sostitutiva."
+      );
     }
 
     const removal = await api.removePlaylistItems(

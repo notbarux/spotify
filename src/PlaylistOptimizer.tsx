@@ -152,6 +152,16 @@ export default function PlaylistOptimizer({
       ) || selectedFinding.recommendation
     : null;
 
+  function getDisplayedAlternative(
+    finding: OptimizerFinding
+  ): OptimizerFinding["recommendation"] {
+    return (
+      finding.alternatives.find(
+        (alternative) => alternative.track.id === selectedAlternativeIds[finding.id]
+      ) || finding.recommendation
+    );
+  }
+
   const selectedOccurrenceCount = selectedOccurrenceKeys.length;
   const editableOccurrences = scanResults.reduce(
     (total, scan) => total + (scan.canEdit ? scan.matches.length : 0),
@@ -600,7 +610,7 @@ export default function PlaylistOptimizer({
                     </div>
                   </div>
 
-                  {finding.recommendation ? (
+                  {getDisplayedAlternative(finding) ? (
                     <div className="optimizer-comparison">
                       <div className="optimizer-version">
                         <div className="optimizer-version-header">
@@ -627,25 +637,25 @@ export default function PlaylistOptimizer({
                       <div className="optimizer-version optimizer-version-recommended">
                         <div className="optimizer-version-header">
                           <span className="optimizer-version-cover">
-                            {finding.recommendation.track.album?.images?.[0]?.url
-                              ? <img src={finding.recommendation.track.album.images[0].url} alt="" />
+                            {getDisplayedAlternative(finding)!.track.album?.images?.[0]?.url
+                              ? <img src={getDisplayedAlternative(finding)!.track.album.images[0].url} alt="" />
                               : <Disc3 size={20} />}
                           </span>
                           <div>
                             <small>VERSIONE CONSIGLIATA</small>
                             <strong>
-                              <SpotifyTrackLink track={finding.recommendation.track}>
-                                {finding.recommendation.track.name}
+                              <SpotifyTrackLink track={getDisplayedAlternative(finding)!.track}>
+                                {getDisplayedAlternative(finding)!.track.name}
                               </SpotifyTrackLink>
                             </strong>
-                            <span>{albumTypeLabel(finding.recommendation.track.album?.album_type)} · {finding.recommendation.track.album?.name || "Album sconosciuto"}</span>
-                            <span>{finding.recommendation.track.album?.release_date || "Data non disponibile"}</span>
+                            <span>{albumTypeLabel(finding.recommendation.track.album?.album_type)} · {getDisplayedAlternative(finding)!.track.album?.name || "Album sconosciuto"}</span>
+                            <span>{getDisplayedAlternative(finding)!.track.album?.release_date || "Data non disponibile"}</span>
                           </div>
                         </div>
                         <div className="optimizer-version-metadata">
-                          <span>Spotify ID: {finding.recommendation.track.id}</span>
-                          <span>ISRC: {finding.recommendation.track.external_ids?.isrc || "Non disponibile"}</span>
-                          <span>Durata: {durationLabel(finding.recommendation.track.duration_ms)} · Explicit: {finding.recommendation.track.explicit ? "Sì" : "No"}</span>
+                          <span>Spotify ID: {getDisplayedAlternative(finding)!.track.id}</span>
+                          <span>ISRC: {getDisplayedAlternative(finding)!.track.external_ids?.isrc || "Non disponibile"}</span>
+                          <span>Durata: {durationLabel(finding.recommendation.track.duration_ms)} · Explicit: {getDisplayedAlternative(finding)!.track.explicit ? "Sì" : "No"}</span>
                           <span>Artisti: {(finding.recommendation.track.artists || []).map((artist) => artist.name).join(", ")}</span>
                         </div>
                       </div>
@@ -664,7 +674,7 @@ export default function PlaylistOptimizer({
                       <select
                         value={
                           selectedAlternativeIds[finding.id] ||
-                          finding.recommendation?.track.id ||
+                          getDisplayedAlternative(finding)?.track.id ||
                           ""
                         }
                         onChange={(event) =>
