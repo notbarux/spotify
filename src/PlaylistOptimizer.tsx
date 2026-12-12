@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -12,6 +12,8 @@ import {
 import { SpotifyApi, SpotifyApiRequestError } from "./spotify";
 import {
   analyzePlaylistTracks,
+  getOptimizerOperations,
+  recoverOptimizerOperation,
   replacePlaylistOccurrences,
   restorePlaylistReplacement,
   scanPlaylistOccurrences,
@@ -19,6 +21,8 @@ import {
 import type {
   OptimizerFinding,
   OptimizerAnalysisStats,
+  OptimizerOperationJournal,
+  OptimizerPartialOperationError,
   OptimizerPlaylistScan,
   OptimizerScanResult,
   OptimizerUndoPlan,
@@ -112,12 +116,22 @@ export default function PlaylistOptimizer({
   const [analysisStats, setAnalysisStats] = useState<OptimizerAnalysisStats>({
     cachedTracks: 0,
     checkpointFailures: 0,
+    failedSearches: 0,
+    truncatedSearches: 0,
     batchesCompleted: 0,
     batchesTotal: 0,
     requests: 0,
     searchRequests: 0,
+    retries: 0,
+    rateLimitResponses: 0,
+    quotaExceededResponses: 0,
   });
-  const [searchPacing, setSearchPacing] = useState("180");
+  const [searchPacing, setSearchPacing] = useState("300");
+  const [searchDepth, setSearchDepth] = useState("2");
+  const [analysisPaused, setAnalysisPaused] = useState(false);
+  const pauseAnalysisRef = useRef(false);
+  const [optimizerOperations, setOptimizerOperations] = useState<OptimizerOperationJournal[]>([]);
+  const [recoveringOperationId, setRecoveringOperationId] = useState<string | null>(null);
   const [filter, setFilter] = useState<OptimizerFilter>("all");
   const [selectedFindingId, setSelectedFindingId] = useState("");
   const [selectedAlternativeIds, setSelectedAlternativeIds] = useState<Record<string, string>>({});
@@ -135,6 +149,59 @@ export default function PlaylistOptimizer({
   const [error, setError] = useState("");
   const [history, setHistory] = useState<OptimizerHistoryEntry[]>(() => readHistory(userId));
   const [restoringHistoryId, setRestoringHistoryId] = useState<string | null>(null);
+
+
+  useEffect(() => {
+    let active = true;
+    getOptimizerOperations(userId)
+      .then((operations) => {
+        if (active) setOptimizerOperations(operations);
+      })
+      .catch(() => {
+        if (active) setOptimizerOperations([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  async function refreshOptimizerOperations(): Promise<void> {
+    try {
+      setOptimizerOperations(await getOptimizerOperations(userId));
+    } catch (loadError) {
+      setError(
+        "Impossibile leggere il registro delle operazioni: " +
+          (loadError instanceof Error ? loadError.message : String(loadError))
+      );
+    }
+  }
+
+  async function recoverPendingOperation(
+    operation: OptimizerOperationJournal
+  ): Promise<void> {
+    if (!api || recoveringOperationId) return;
+    setRecoveringOperationId(operation.id);
+    setError("");
+    setNotice("");
+    try {
+      await recoverOptimizerOperation(api, operation);
+      await refreshOptimizerOperations();
+      setNotice(
+        operation.kind === "restore"
+          ? "Ripristino completato e verificato per " + operation.playlistName + "."
+          : "Sostituzione completata e verificata per " + operation.playlistName + "."
+      );
+    } catch (recoveryError) {
+      await refreshOptimizerOperations();
+      setError(
+        recoveryError instanceof Error
+          ? recoveryError.message
+          : String(recoveryError)
+      );
+    } finally {
+      setRecoveringOperationId(null);
+    }
+  }
 
   const visiblePlaylists = useMemo(() => {
     const query = playlistSearch.trim().toLocaleLowerCase();
@@ -193,31 +260,56 @@ export default function PlaylistOptimizer({
     setNotice("");
     setError("");
     setAnalysisProgress({ completed: 0, total: 0 });
+    setAnalysisPaused(false);
+    pauseAnalysisRef.current = false;
     setAnalysisStats({
       cachedTracks: 0,
       checkpointFailures: 0,
+      failedSearches: 0,
+      truncatedSearches: 0,
       batchesCompleted: 0,
       batchesTotal: 0,
       requests: 0,
       searchRequests: 0,
+      retries: 0,
+      rateLimitResponses: 0,
+      quotaExceededResponses: 0,
     });
 
     try {
       api.setSearchRequestIntervalMs(Number(searchPacing));
       api.resetRequestMetrics();
       const items = await api.getPlaylistItems(selectedPlaylist.id);
-      const findings = await analyzePlaylistTracks(api, items, (completed, total, stats) => {
-        setAnalysisProgress({ completed, total });
-        setAnalysisStats(stats);
-      });
+      const findings = await analyzePlaylistTracks(
+        api,
+        items,
+        (completed, total, stats) => {
+          setAnalysisProgress({ completed, total });
+          setAnalysisStats(stats);
+        },
+        {
+          batchSize: 100,
+          maxSearchPages: Number(searchDepth),
+          shouldPause: () => pauseAnalysisRef.current,
+          onBatchComplete: (partialFindings, stats) => {
+            setAnalysisFindings(partialFindings);
+            setAnalysisStats(stats);
+          },
+        }
+      );
       setAnalysisFindings(findings);
+      const paused = pauseAnalysisRef.current;
+      setAnalysisPaused(paused);
       const suggestions = findings.filter((finding) => finding.recommendation).length;
       setNotice(
-        "Analisi completata: " +
-          items.length +
-          " elementi letti, " +
-          suggestions +
-          " tracce con possibili versioni alternative."
+        paused
+          ? "Analisi in pausa: " + findings.length +
+            " brani unici salvati. Premi Riprendi analisi per continuare."
+          : "Analisi completata: " +
+            items.length +
+            " elementi letti, " +
+            suggestions +
+            " tracce con possibili versioni alternative."
       );
     } catch (requestError) {
       const resumableLimit =
@@ -233,6 +325,10 @@ export default function PlaylistOptimizer({
     } finally {
       setAnalysisLoading(false);
     }
+  }
+
+  function pauseAnalysis(): void {
+    pauseAnalysisRef.current = true;
   }
 
   async function prepareGlobalReplacement(finding: OptimizerFinding): Promise<void> {
@@ -372,7 +468,8 @@ export default function PlaylistOptimizer({
           entry.scan,
           selectedFinding.sourceTrack,
           replacementTrack,
-          entry.positions
+          entry.positions,
+          userId
         );
         results.push(result);
       } catch (requestError) {
@@ -386,8 +483,9 @@ export default function PlaylistOptimizer({
         });
         setOperationResults([...results]);
         if (
-          requestError instanceof SpotifyApiRequestError &&
-          (requestError.isQuotaExceeded || requestError.isRateLimited)
+          (requestError instanceof SpotifyApiRequestError &&
+            (requestError.isQuotaExceeded || requestError.isRateLimited)) ||
+          requestError instanceof OptimizerPartialOperationError
         ) {
           break;
         }
@@ -616,6 +714,24 @@ export default function PlaylistOptimizer({
               <option value="80">Più rapido · 80 ms</option>
             </select>
           </label>
+          <label className="optimizer-pacing">
+            <span>Profondità ricerca</span>
+            <select
+              value={searchDepth}
+              disabled={analysisLoading}
+              onChange={(event) => setSearchDepth(event.target.value)}
+              aria-label="Numero massimo di pagine per query"
+            >
+              <option value="1">Rapida · 10 risultati</option>
+              <option value="2">Bilanciata · 20 risultati</option>
+              <option value="3">Estesa · 30 risultati</option>
+            </select>
+          </label>
+          {analysisLoading && (
+            <button type="button" className="secondary-button" onClick={pauseAnalysis}>
+              Metti in pausa dopo il blocco corrente
+            </button>
+          )}
           {analysisProgress.total > 0 && (
             <div className="optimizer-analysis-metrics" aria-live="polite">
               <span>
@@ -624,10 +740,13 @@ export default function PlaylistOptimizer({
               <span>
                 Blocchi: {analysisStats.batchesCompleted} / {analysisStats.batchesTotal}
               </span>
-              <span>Checkpoint recuperati: {analysisStats.cachedTracks}</span>
+              <span>Checkpoint: {analysisStats.cachedTracks} recuperati</span>
               <span>
                 Richieste: {analysisStats.requests} · Search: {analysisStats.searchRequests}
               </span>
+              <span>Retry: {analysisStats.retries} · 429: {analysisStats.rateLimitResponses}</span>
+              <span>Query limitate: {analysisStats.truncatedSearches}</span>
+              <span>Ricerche fallite: {analysisStats.failedSearches}</span>
               {analysisStats.checkpointFailures > 0 && (
                 <span className="optimizer-checkpoint-warning">
                   Checkpoint non salvati: {analysisStats.checkpointFailures}
@@ -669,12 +788,18 @@ export default function PlaylistOptimizer({
             </select>
           </div>
 
-          {analysisLoading ? (
+          {analysisLoading && (
             <div className="loading-state">
               <LoaderCircle className="spin" />
-              Analisi catalogo Spotify in corso…
+              Analisi catalogo Spotify in corso… I risultati vengono mostrati a blocchi.
             </div>
-          ) : filteredFindings.length ? (
+          )}
+          {analysisFindings.some((finding) => finding.searchTruncated) && (
+            <div className="optimizer-truncation-warning">
+              Alcune ricerche hanno raggiunto il limite di profondità configurato. I risultati sono parziali: estendi la profondità prima di concludere che non esistano alternative.
+            </div>
+          )}
+          {filteredFindings.length ? (
             <div className="optimizer-findings">
               {filteredFindings.map((finding) => (
                 <article className="optimizer-finding" key={finding.id}>
@@ -843,11 +968,11 @@ export default function PlaylistOptimizer({
                 </article>
               ))}
             </div>
-          ) : (
+          ) : !analysisLoading ? (
             <div className="empty-state">
               Nessun risultato per il filtro selezionato. Prova un altro filtro.
             </div>
-          )}
+          ) : null}
         </section>
       )}
 
@@ -1027,6 +1152,48 @@ export default function PlaylistOptimizer({
               </p>
             </div>
           )}
+        </section>
+      )}
+
+
+      {optimizerOperations.some((operation) => operation.status !== "completed") && (
+        <section className="workflow-panel optimizer-history optimizer-operations">
+          <details open>
+            <summary>
+              Operazioni da recuperare ({optimizerOperations.filter((operation) => operation.status !== "completed").length})
+            </summary>
+            {optimizerOperations
+              .filter((operation) => operation.status !== "completed")
+              .map((operation) => (
+                <div className="optimizer-history-row" key={operation.id}>
+                  <span>{new Date(operation.updatedAt).toLocaleString("it-IT")}</span>
+                  <strong>
+                    {operation.kind === "restore" ? "Ripristino · " : "Sostituzione · "}
+                    {operation.playlistName}
+                  </strong>
+                  <small>
+                    Stato: {operation.status} · fase: {operation.phase} · inserimenti confermati: {operation.insertedRunPositions.length}/{operation.plannedRuns.length}
+                  </small>
+                  {operation.lastError && <small>{operation.lastError}</small>}
+                  {operation.status !== "conflict" ? (
+                    <button
+                      type="button"
+                      className="secondary-button optimizer-restore-button"
+                      disabled={!api || recoveringOperationId !== null}
+                      onClick={() => recoverPendingOperation(operation)}
+                    >
+                      {recoveringOperationId === operation.id
+                        ? <><LoaderCircle className="spin" size={14} /> Verifica e recupero…</>
+                        : "Verifica e riprendi in sicurezza"}
+                    </button>
+                  ) : (
+                    <small className="optimizer-operation-conflict">
+                      Recupero automatico bloccato: confronta la playlist con il registro prima di intervenire manualmente.
+                    </small>
+                  )}
+                </div>
+              ))}
+          </details>
         </section>
       )}
 

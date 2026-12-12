@@ -1098,3 +1098,26 @@ input, select, textarea { color-scheme: dark; }
   line-height: 1.6;
 }
 .optimizer-checkpoint-warning { color: #e6ca82; }
+
+
+/* Large Optimizer workloads: progressive batches and recovery journal. */
+.optimizer-truncation-warning,
+.optimizer-operation-conflict {
+  display: block;
+  padding: 11px 13px;
+  border: 1px solid #80653a;
+  border-radius: 9px;
+  background: #2a2419;
+  color: #ead29a;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.optimizer-operations { border-color: #765a35; }
+.optimizer-operations .optimizer-history-row { padding: 12px 0; }
+.optimizer-analysis-metrics span { white-space: normal; }
+.optimizer-operations .optimizer-history-row small { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .optimizer-pacing { width: 100%; justify-content: space-between; }
+  .optimizer-pacing select { flex: 1; }
+  .optimizer-analysis-metrics { gap: 5px 10px; }
+}
