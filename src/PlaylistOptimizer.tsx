@@ -44,6 +44,7 @@ interface OptimizerHistoryEntry {
   failed: number;
   occurrences: number;
   undoPlans?: OptimizerUndoPlan[];
+  pendingRestorePlaylistIds?: string[];
   restored?: boolean;
 }
 
@@ -186,6 +187,27 @@ export default function PlaylistOptimizer({
     try {
       await recoverOptimizerOperation(api, operation);
       await refreshOptimizerOperations();
+      if (operation.kind === "restore") {
+        const updatedHistory = history.map((entry) => {
+          const pending = (entry.pendingRestorePlaylistIds || []).filter(
+            (playlistId) => playlistId !== operation.playlistId
+          );
+          return {
+            ...entry,
+            pendingRestorePlaylistIds: pending,
+            restored: (entry.undoPlans || []).length === 0 && pending.length === 0,
+          };
+        });
+        setHistory(updatedHistory);
+        try {
+          localStorage.setItem(
+            "spotify-tools-optimizer-history:v1:" + userId,
+            JSON.stringify(updatedHistory)
+          );
+        } catch {
+          // The operation journal remains authoritative if local history cannot be saved.
+        }
+      }
       setNotice(
         operation.kind === "restore"
           ? "Ripristino completato e verificato per " + operation.playlistName + "."
@@ -559,6 +581,7 @@ export default function PlaylistOptimizer({
 
     setRestoringHistoryId(entry.createdAt);
     const remainingPlans: OptimizerUndoPlan[] = [];
+    const pendingRestorePlaylistIds = [...(entry.pendingRestorePlaylistIds || [])];
     let restoredCount = 0;
     const errors: string[] = [];
 
@@ -570,7 +593,11 @@ export default function PlaylistOptimizer({
       } catch (restoreError) {
         const requiresJournalRecovery =
           restoreError instanceof OptimizerPartialOperationError;
-        if (!requiresJournalRecovery) remainingPlans.push(plan);
+        if (requiresJournalRecovery) {
+          pendingRestorePlaylistIds.push(plan.playlistId);
+        } else {
+          remainingPlans.push(plan);
+        }
         errors.push(
           plan.playlistName +
             ": " +
@@ -594,7 +621,10 @@ export default function PlaylistOptimizer({
         ? {
             ...item,
             undoPlans: remainingPlans,
-            restored: remainingPlans.length === 0,
+            pendingRestorePlaylistIds: [...new Set(pendingRestorePlaylistIds)],
+            restored:
+              remainingPlans.length === 0 &&
+              pendingRestorePlaylistIds.length === 0,
           }
         : item
     );
@@ -1233,7 +1263,11 @@ export default function PlaylistOptimizer({
                   {entry.completed} playlist verificate · {entry.occurrences} occorrenze · {entry.failed} problemi
                   {entry.restored ? " · Ripristinata" : ""}
                 </small>
-                {entry.undoPlans?.length ? (
+                {entry.pendingRestorePlaylistIds?.length ? (
+                  <small className="optimizer-operation-conflict">
+                    Ripristino parziale per {entry.pendingRestorePlaylistIds.length} playlist: completa il recupero dal registro delle operazioni.
+                  </small>
+                ) : entry.undoPlans?.length ? (
                   <button
                     type="button"
                     className="secondary-button optimizer-restore-button"
