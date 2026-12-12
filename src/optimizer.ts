@@ -106,14 +106,6 @@ function compareCandidate(
 
   const sourceIsrc = source.external_ids?.isrc?.toUpperCase();
   const candidateIsrc = candidate.external_ids?.isrc?.toUpperCase();
-  if (sourceIsrc && candidateIsrc && sourceIsrc === candidateIsrc) {
-    return {
-      track: candidate,
-      confidence: "alta",
-      reason: "ISRC identico: corrispondenza della registrazione.",
-    };
-  }
-
   const sameTitle =
     normalizeText(source.name) !== "" &&
     normalizeText(source.name) === normalizeText(candidate.name);
@@ -122,6 +114,30 @@ function compareCandidate(
   const durationDifference = Math.abs(
     (source.duration_ms || 0) - (candidate.duration_ms || 0)
   );
+
+  if (sourceIsrc && candidateIsrc && sourceIsrc === candidateIsrc) {
+    return {
+      track: candidate,
+      confidence: "alta",
+      reason: "ISRC identico: corrispondenza della registrazione.",
+    };
+  }
+
+  if (
+    sourceIsrc &&
+    candidateIsrc &&
+    sourceIsrc !== candidateIsrc &&
+    sameTitle &&
+    sameArtist &&
+    durationDifference <= 5000
+  ) {
+    return {
+      track: candidate,
+      confidence: "bassa",
+      reason:
+        "Gli ISRC sono differenti: potrebbe trattarsi di una nuova registrazione o versione distinta, non di una sostituzione equivalente.",
+    };
+  }
 
   if (sameTitle && sameArtist && sameExplicit && durationDifference <= 1800) {
     return {
@@ -150,6 +166,55 @@ function candidateRank(alternative: OptimizerAlternative): number {
   const confidenceRank =
     alternative.confidence === "alta" ? 0 : alternative.confidence === "media" ? 1 : 2;
   return confidenceRank * 10 + albumRank;
+}
+
+const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v1:";
+const OPTIMIZER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface CachedOptimizerFinding {
+  cachedAt: number;
+  alternatives: OptimizerAlternative[];
+  recommendationId: string | null;
+  category: OptimizerFinding["category"];
+  reason: string;
+}
+
+function readCachedFinding(track: SpotifyTrack): CachedOptimizerFinding | null {
+  try {
+    const key = OPTIMIZER_CACHE_PREFIX + track.id;
+    const cached = JSON.parse(localStorage.getItem(key) || "null") as CachedOptimizerFinding | null;
+    if (
+      !cached ||
+      !Number.isFinite(cached.cachedAt) ||
+      Date.now() - cached.cachedAt >= OPTIMIZER_CACHE_TTL_MS
+    ) {
+      if (cached) localStorage.removeItem(key);
+      return null;
+    }
+    const cachedIsrc = cached.alternatives[0]?.track?.id;
+    if (!Array.isArray(cached.alternatives) || !cachedIsrc) return null;
+    return cached;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedFinding(track: SpotifyTrack, finding: OptimizerFinding): void {
+  try {
+    const cached: CachedOptimizerFinding = {
+      cachedAt: Date.now(),
+      alternatives: finding.alternatives.slice(0, 10),
+      recommendationId: finding.recommendation?.track.id || null,
+      category: finding.category,
+      reason: finding.reason,
+    };
+    localStorage.setItem(
+      OPTIMIZER_CACHE_PREFIX + track.id,
+      JSON.stringify(cached)
+    );
+  } catch {
+    // A cache write must never block playlist analysis.
+  }
 }
 
 function getRawTrack(item: SpotifyPlaylistItem | null | undefined): SpotifyTrack | null {
@@ -185,6 +250,24 @@ export async function analyzePlaylistTracks(
     3,
     async ({ track, positions }): Promise<OptimizerFinding> => {
       try {
+        const cached = readCachedFinding(track);
+        if (cached) {
+          const recommendation =
+            cached.alternatives.find(
+              (alternative) => alternative.track.id === cached.recommendationId
+            ) || null;
+          return {
+            id: track.id,
+            sourceTrack: track,
+            sourcePositions: positions,
+            alternatives: cached.alternatives,
+            recommendation,
+            category: cached.category,
+            confidence: recommendation?.confidence || cached.alternatives[0]?.confidence || null,
+            reason: cached.reason,
+          };
+        }
+
         const isrc = track.external_ids?.isrc;
         let catalogTracks = isrc
           ? await api.searchTracks("isrc:" + isrc)
@@ -246,7 +329,7 @@ export async function analyzePlaylistTracks(
                 ? "possible-version"
                 : "unresolved";
 
-        return {
+        const finding: OptimizerFinding = {
           id: track.id,
           sourceTrack: track,
           sourcePositions: positions,
@@ -259,6 +342,8 @@ export async function analyzePlaylistTracks(
               ? "Sono presenti possibili versioni, ma nessuna raggiunge una soglia sufficiente per una raccomandazione."
               : "Nessuna versione alternativa verificabile è stata trovata nel catalogo Spotify."),
         };
+        writeCachedFinding(track, finding);
+        return finding;
       } catch (error) {
         return {
           id: track.id,
@@ -446,20 +531,32 @@ export async function replacePlaylistOccurrences(
   // Insert the replacement from the end towards the start so original indexes
   // stay valid, then remove all selected original URIs in one snapshot-aware call.
   let snapshotId = confirmationDetails.snapshot_id;
-  for (const position of [...positions].sort((a, b) => b - a)) {
-    const response = await api.addItemAtPosition(
-      scan.playlist.id,
-      replacementTrack.uri,
-      position
-    );
-    snapshotId = response.snapshot_id;
-  }
+  let insertedCopies = 0;
+  try {
+    for (const position of [...positions].sort((a, b) => b - a)) {
+      const response = await api.addItemAtPosition(
+        scan.playlist.id,
+        replacementTrack.uri,
+        position
+      );
+      snapshotId = response.snapshot_id;
+      insertedCopies += 1;
+    }
 
-  await api.removePlaylistItems(
-    scan.playlist.id,
-    [...selectedUris],
-    snapshotId
-  );
+    await api.removePlaylistItems(
+      scan.playlist.id,
+      [...selectedUris],
+      snapshotId
+    );
+  } catch (error) {
+    throw new Error(
+      "Operazione parziale: " +
+        insertedCopies +
+        " versioni sostitutive inserite, ma le tracce originali potrebbero essere ancora presenti. " +
+        "Verifica la playlist prima di riprovare. " +
+        (error instanceof Error ? error.message : String(error))
+    );
+  }
 
   const finalItems = await api.getPlaylistItems(scan.playlist.id);
   const actualUris = finalItems.map(getItemUri);

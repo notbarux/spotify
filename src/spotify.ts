@@ -244,14 +244,27 @@ export class SpotifyApi {
   async request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
     const accessToken = await this.getAccessToken();
     const url = path.startsWith("http") ? path : API_BASE + path;
-    const response = await fetch(url, {
-      ...options,
-      headers: {
-        Authorization: "Bearer " + accessToken,
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
+    let response: Response;
+    for (let attempt = 0; ; attempt += 1) {
+      response = await fetch(url, {
+        ...options,
+        headers: {
+          Authorization: "Bearer " + accessToken,
+          "Content-Type": "application/json",
+          ...options.headers,
+        },
+      });
+      if (response.status !== 429 || attempt >= 2) break;
+
+      const retryAfter = Number(response.headers.get("Retry-After"));
+      const delaySeconds =
+        Number.isFinite(retryAfter) && retryAfter > 0
+          ? retryAfter
+          : Math.pow(2, attempt);
+      await new Promise((resolve) =>
+        window.setTimeout(resolve, Math.min(delaySeconds, 60) * 1000)
+      );
+    }
 
     if (response.status === 204) return null as T;
 

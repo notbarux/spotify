@@ -583,7 +583,7 @@ export default function PlaylistOptimizer({
                     </label>
                   )}
 
-                  {finding.alternatives.length > 1 && (
+                  {finding.alternatives.length > 0 && (
                     <details className="optimizer-alternatives">
                       <summary>Visualizza tutte le versioni individuate ({finding.alternatives.length})</summary>
                       {finding.alternatives.map((alternative) => (
@@ -760,7 +760,7 @@ export default function PlaylistOptimizer({
               {operationResults.map((result, index) => (
                 <div
                   className={"optimizer-report-row " + (result.status === "completed" ? "success" : "failure")}
-                  key={result.playlistId || result.playlistName + index}
+                  key={"playlistId" in result ? result.playlistId : result.playlistName + index}
                 >
                   <span>{result.playlistName}</span>
                   <strong>
