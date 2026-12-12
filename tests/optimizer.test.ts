@@ -110,6 +110,13 @@ function createPlaylistApi(options: { loseFirstAddResponse?: boolean } = {}) {
     snapshot: () => snapshot,
     uris: () => entries.map((item) => item.uri),
     addCalls,
+    loseNextAddResponse: () => {
+      loseFirstAddResponse = true;
+    },
+    mutateExternally: () => {
+      entries.push(track("external"));
+      snapshot = "snapshot-" + (++snapshotNumber);
+    },
     get removeCalls() { return removeCalls; },
   };
 
@@ -259,6 +266,64 @@ test("analysis groups duplicate Spotify IDs and reports one finding per unique t
 });
 
 
+
+test("a 3,800-track playlist is deduplicated and fully resumed from cache", async () => {
+  let searchCalls = 0;
+  let latestStats: { cachedTracks: number; batchesCompleted: number } | null = null;
+  const api = {
+    getRequestMetrics: () => ({
+      totalRequests: searchCalls,
+      searchRequests: searchCalls,
+      rateLimitResponses: 0,
+      quotaExceededResponses: 0,
+      retries: 0,
+    }),
+    searchTracks: async () => {
+      searchCalls += 1;
+      return {
+        tracks: [],
+        pages: 1,
+        truncated: false,
+        bestMatchIncluded: false,
+      };
+    },
+  } as unknown as SpotifyApi;
+
+  const uniqueTracks = Array.from({ length: 3800 }, (_, index) =>
+    track("large-" + index)
+  );
+  const items: SpotifyPlaylistItem[] = uniqueTracks.map((item) => ({ item }));
+  items.push({ item: uniqueTracks[0] }, { item: uniqueTracks[100] });
+
+  const firstPass = await analyzePlaylistTracks(
+    api,
+    items,
+    (_completed, _total, stats) => {
+      latestStats = stats;
+    },
+    { batchSize: 100, maxSearchPages: 1 }
+  );
+
+  assert.equal(firstPass.length, 3800);
+  assert.deepEqual(firstPass[0].sourcePositions, [0, 3800]);
+  assert.deepEqual(firstPass[100].sourcePositions, [100, 3801]);
+  assert.equal(searchCalls, 3800);
+  assert.equal(latestStats?.batchesCompleted, 38);
+
+  const secondPass = await analyzePlaylistTracks(
+    api,
+    items,
+    (_completed, _total, stats) => {
+      latestStats = stats;
+    },
+    { batchSize: 100, maxSearchPages: 1 }
+  );
+
+  assert.equal(secondPass.length, 3800);
+  assert.equal(searchCalls, 3800, "valid cached findings must not trigger new searches");
+  assert.equal(latestStats?.cachedTracks, 3800);
+});
+
 test("analysis stops the worker pool when Spotify reports quota exceeded", async () => {
   const api = {
     getRequestMetrics: () => ({
@@ -357,6 +422,75 @@ test("contiguous replacements are batched and restore remains available", async 
     track("source").uri,
     track("b").uri,
   ]);
+});
+
+
+test("a restore interrupted after an accepted insertion can be resumed safely", async () => {
+  const api = createPlaylistApi();
+  const replaced = await replacePlaylistOccurrences(
+    api as unknown as SpotifyApi,
+    sourcePlaylist(),
+    track("source"),
+    track("replacement"),
+    [1, 2],
+    "tester"
+  );
+  assert.ok(replaced.undoPlan);
+
+  api.loseNextAddResponse();
+  await assert.rejects(
+    restorePlaylistReplacement(api as unknown as SpotifyApi, replaced.undoPlan!, "tester"),
+    (error: unknown) => error instanceof OptimizerPartialOperationError
+  );
+
+  const restoreJournals = (await getOptimizerOperations("tester")).filter(
+    (entry) => entry.kind === "restore"
+  );
+  assert.equal(restoreJournals.length, 1);
+  assert.equal(restoreJournals[0].status, "partial");
+
+  await recoverOptimizerOperation(
+    api as unknown as SpotifyApi,
+    restoreJournals[0]
+  );
+
+  assert.deepEqual(api.uris(), [
+    track("a").uri,
+    track("source").uri,
+    track("source").uri,
+    track("b").uri,
+  ]);
+  assert.equal(api.addCalls.length, 2, "resume must not repeat the accepted restore insertion");
+  assert.equal(restoreJournals[0].status, "completed");
+});
+
+test("recovery refuses to mutate a playlist changed outside the optimizer", async () => {
+  const api = createPlaylistApi({ loseFirstAddResponse: true });
+  await assert.rejects(
+    replacePlaylistOccurrences(
+      api as unknown as SpotifyApi,
+      sourcePlaylist(),
+      track("source"),
+      track("replacement"),
+      [1, 2],
+      "tester"
+    ),
+    (error: unknown) => error instanceof OptimizerPartialOperationError
+  );
+
+  const operations = await getOptimizerOperations("tester");
+  api.mutateExternally();
+
+  await assert.rejects(
+    recoverOptimizerOperation(api as unknown as SpotifyApi, operations[0]),
+    (error: unknown) =>
+      error instanceof OptimizerPartialOperationError &&
+      /modificata al di fuori/.test(error.message)
+  );
+
+  assert.equal(api.addCalls.length, 1, "conflict recovery must not issue another add");
+  assert.equal(operations[0].status, "conflict");
+  assert.equal(api.uris().at(-1), track("external").uri);
 });
 
 test("recovery reconciles a POST that Spotify accepted but whose response was lost", async () => {

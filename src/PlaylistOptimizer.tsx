@@ -808,6 +808,9 @@ export default function PlaylistOptimizer({
               )}
             </div>
           )}
+          <p className="optimizer-local-cache-note">
+            Cache, checkpoint e registro delle modifiche sono salvati in questo browser (IndexedDB, con fallback locale). Non sono sincronizzati tra dispositivi: non cancellare i dati del sito finché ci sono analisi o operazioni da riprendere.
+          </p>
         </div>
       </section>
 
