@@ -454,7 +454,8 @@ export default function PlaylistOptimizer({
     let restoredCount = 0;
     const errors: string[] = [];
 
-    for (const plan of plans) {
+    for (let index = 0; index < plans.length; index += 1) {
+      const plan = plans[index];
       try {
         await restorePlaylistReplacement(api, plan);
         restoredCount += 1;
@@ -465,6 +466,14 @@ export default function PlaylistOptimizer({
             ": " +
             (restoreError instanceof Error ? restoreError.message : String(restoreError))
         );
+        if (
+          restoreError instanceof SpotifyApiRequestError &&
+          (restoreError.isQuotaExceeded || restoreError.isRateLimited)
+        ) {
+          // Keep this and every not-yet-attempted restore in history for a later retry.
+          remainingPlans.push(...plans.slice(index + 1));
+          break;
+        }
       }
     }
 
