@@ -70,7 +70,9 @@ function createPlaylistApi(options: { loseFirstAddResponse?: boolean } = {}) {
   let snapshotNumber = 1;
   let snapshot = "snapshot-" + snapshotNumber;
   let entries = [track("a"), track("source"), track("source"), track("b")];
-  const lookup = new Map(entries.map((item) => [item.uri, item]));
+  const lookup = new Map<string, SpotifyTrack>(
+    entries.map((item) => [item.uri, item] as const)
+  );
   lookup.set(track("replacement").uri, track("replacement"));
   const addCalls: Array<{ uris: string[]; position: number }> = [];
   let removeCalls = 0;

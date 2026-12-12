@@ -18,11 +18,11 @@ import {
   restorePlaylistReplacement,
   scanPlaylistOccurrences,
 } from "./optimizer";
+import { OptimizerPartialOperationError } from "./optimizer";
 import type {
   OptimizerFinding,
   OptimizerAnalysisStats,
   OptimizerOperationJournal,
-  OptimizerPartialOperationError,
   OptimizerPlaylistScan,
   OptimizerScanResult,
   OptimizerUndoPlan,
@@ -127,7 +127,7 @@ export default function PlaylistOptimizer({
     quotaExceededResponses: 0,
   });
   const [searchPacing, setSearchPacing] = useState("300");
-  const [searchDepth, setSearchDepth] = useState("2");
+  const [searchDepth, setSearchDepth] = useState("1");
   const [analysisPaused, setAnalysisPaused] = useState(false);
   const pauseAnalysisRef = useRef(false);
   const [optimizerOperations, setOptimizerOperations] = useState<OptimizerOperationJournal[]>([]);
@@ -753,7 +753,9 @@ export default function PlaylistOptimizer({
               <span>
                 Richieste: {analysisStats.requests} · Search: {analysisStats.searchRequests}
               </span>
-              <span>Retry: {analysisStats.retries} · 429: {analysisStats.rateLimitResponses}</span>
+              <span>
+                Retry: {analysisStats.retries} · 429: {analysisStats.rateLimitResponses} · quota: {analysisStats.quotaExceededResponses}
+              </span>
               <span>Query limitate: {analysisStats.truncatedSearches}</span>
               <span>Ricerche fallite: {analysisStats.failedSearches}</span>
               {analysisStats.checkpointFailures > 0 && (

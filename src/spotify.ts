@@ -463,6 +463,7 @@ export class SpotifyApi {
     const tracksById = new Map<string, SpotifyTrack>();
     let pages = 0;
     let bestMatchIncluded = false;
+    let offsetLimitReached = false;
 
     const addTrack = (value: unknown): void => {
       if (!value || typeof value !== "object") return;
@@ -502,9 +503,12 @@ export class SpotifyApi {
       const candidateNext = result.tracks?.next || null;
       if (candidateNext) {
         const nextOffset = Number(new URL(candidateNext).searchParams.get("offset") || "0");
-        nextUrl = Number.isFinite(nextOffset) && nextOffset <= 1000
-          ? candidateNext
-          : null;
+        if (Number.isFinite(nextOffset) && nextOffset <= 1000) {
+          nextUrl = candidateNext;
+        } else {
+          nextUrl = null;
+          offsetLimitReached = true;
+        }
       } else {
         nextUrl = null;
       }
@@ -513,7 +517,7 @@ export class SpotifyApi {
     return {
       tracks: [...tracksById.values()],
       pages,
-      truncated: Boolean(nextUrl),
+      truncated: Boolean(nextUrl) || offsetLimitReached,
       bestMatchIncluded,
     };
   }

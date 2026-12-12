@@ -29,6 +29,7 @@ export interface OptimizerFinding {
   reason: string;
   searchTruncated?: boolean;
   searchPages?: number;
+  searchDepth?: number;
 }
 
 export interface OptimizerPlaylistMatch {
@@ -266,6 +267,7 @@ interface CachedOptimizerFinding {
   reason: string;
   searchTruncated?: boolean;
   searchPages?: number;
+  searchDepth?: number;
 }
 
 export interface OptimizerAnalysisStats {
@@ -443,6 +445,7 @@ async function writeCachedFinding(
       reason: finding.reason,
       searchTruncated: finding.searchTruncated,
       searchPages: finding.searchPages,
+      searchDepth: finding.searchDepth,
     };
     const database = await openOptimizerCacheDb();
     if (database) {
@@ -832,14 +835,14 @@ export async function analyzePlaylistTracks(
   let failedSearches = 0;
   let truncatedSearches = 0;
 
-  const getStats = (): OptimizerAnalysisStats => {
+  const getStats = (processed = completed): OptimizerAnalysisStats => {
     const metrics = api.getRequestMetrics();
     return {
       cachedTracks,
       checkpointFailures,
       failedSearches,
       truncatedSearches,
-      batchesCompleted: Math.ceil(completed / batchSize),
+      batchesCompleted: Math.floor(processed / batchSize),
       batchesTotal,
       requests: metrics.totalRequests,
       searchRequests: metrics.searchRequests,
@@ -849,7 +852,8 @@ export async function analyzePlaylistTracks(
     };
   };
 
-  const reportProgress = () => onProgress?.(completed, total, getStats());
+  const reportProgress = (processed = completed) =>
+    onProgress?.(processed, total, getStats(processed));
 
   for (let batchStart = 0; batchStart < total; batchStart += batchSize) {
     if (options.shouldPause?.()) break;
@@ -860,7 +864,11 @@ export async function analyzePlaylistTracks(
       async ({ track, positions }): Promise<OptimizerFinding> => {
         try {
           const cached = await readCachedFinding(track);
-          if (cached) {
+          const cacheNeedsDeeperSearch = Boolean(
+            cached?.searchTruncated &&
+            (cached.searchDepth || 1) < maxSearchPages
+          );
+          if (cached && !cacheNeedsDeeperSearch) {
             cachedTracks += 1;
             const recommendation =
               cached.alternatives.find(
@@ -878,6 +886,7 @@ export async function analyzePlaylistTracks(
               reason: cached.reason,
               searchTruncated: cached.searchTruncated,
               searchPages: cached.searchPages,
+              searchDepth: cached.searchDepth,
             };
           }
 
@@ -967,6 +976,7 @@ export async function analyzePlaylistTracks(
                 : ""),
             searchTruncated,
             searchPages,
+            searchDepth: maxSearchPages,
           };
           if (!(await writeCachedFinding(track, finding))) checkpointFailures += 1;
           return finding;
@@ -989,7 +999,11 @@ export async function analyzePlaylistTracks(
           };
         }
       },
-      () => undefined
+      (batchCompleted) => {
+        if (batchCompleted % 5 === 0 || batchCompleted === batch.length) {
+          reportProgress(completed + batchCompleted);
+        }
+      }
     );
 
     findings.push(...batchFindings);
