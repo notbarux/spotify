@@ -679,6 +679,7 @@ code { font-family: var(--mono); color: #75e697; }
   .step { gap: 6px; min-height: 38px; padding: 0 5px; font-size: 10px; }
   .step-count-pill { padding: 5px 8px; font-size: 11px; }
   .panel-heading { gap: 10px; }
+  .playlist-grid { grid-template-columns: 1fr; }
   .panel-heading h2 { font-size: 19px; }
   .count-pill { font-size: 12px; padding: 6px 9px; }
   .artist-toolbar { align-items: flex-end; gap: 10px; }
