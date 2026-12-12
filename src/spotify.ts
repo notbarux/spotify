@@ -465,26 +465,41 @@ export class SpotifyApi {
     let bestMatchIncluded = false;
     let offsetLimitReached = false;
 
-    const addTrack = (value: unknown): void => {
-      if (!value || typeof value !== "object") return;
+    const addBestMatch = (value: unknown): boolean => {
+      if (!value || typeof value !== "object") return false;
       const record = value as Record<string, unknown>;
-      const nested = (record.data || record.item || record.track || value) as
-        | Record<string, unknown>;
-      if (
-        nested &&
-        typeof nested === "object" &&
-        typeof nested.id === "string" &&
-        typeof nested.uri === "string" &&
-        (nested.type === undefined || nested.type === "track")
-      ) {
-        const track = nested as unknown as SpotifyTrack;
-        tracksById.set(track.id, track);
-      }
+      const values = Array.isArray(record.items)
+        ? record.items
+        : [record.data || record.item || record.track || value];
+      let included = false;
+
+      values.forEach((candidate) => {
+        if (!candidate || typeof candidate !== "object") return;
+        const nestedRecord = candidate as Record<string, unknown>;
+        const nested = (nestedRecord.data || nestedRecord.item || nestedRecord.track || candidate) as
+          | Record<string, unknown>;
+        if (
+          nested &&
+          typeof nested === "object" &&
+          typeof nested.id === "string" &&
+          typeof nested.uri === "string" &&
+          (nested.type === undefined || nested.type === "track")
+        ) {
+          const track = nested as unknown as SpotifyTrack;
+          tracksById.set(track.id, track);
+          included = true;
+        }
+      });
+
+      return included;
     };
 
     while (nextUrl && pages < pageLimit) {
       const offset = Number(new URL(nextUrl).searchParams.get("offset") || "0");
-      if (!Number.isFinite(offset) || offset < 0 || offset > 1000) break;
+      if (!Number.isFinite(offset) || offset < 0 || offset + 10 > 1000) {
+        offsetLimitReached = Boolean(nextUrl);
+        break;
+      }
 
       const result = await this.request<{
         tracks?: { items?: SpotifyTrack[]; next?: string | null };
@@ -496,14 +511,12 @@ export class SpotifyApi {
         if (track?.id) tracksById.set(track.id, track);
       }
 
-      const beforeBestMatch = tracksById.size;
-      addTrack(result.best_match);
-      if (tracksById.size > beforeBestMatch) bestMatchIncluded = true;
+      bestMatchIncluded ||= addBestMatch(result.best_match);
 
       const candidateNext = result.tracks?.next || null;
       if (candidateNext) {
         const nextOffset = Number(new URL(candidateNext).searchParams.get("offset") || "0");
-        if (Number.isFinite(nextOffset) && nextOffset <= 1000) {
+        if (Number.isFinite(nextOffset) && nextOffset >= 0 && nextOffset + 10 <= 1000) {
           nextUrl = candidateNext;
         } else {
           nextUrl = null;

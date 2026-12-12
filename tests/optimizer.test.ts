@@ -140,7 +140,7 @@ test("Search caps pages, includes best_match, and marks incomplete result sets",
           items: [track("page-1")],
           next: "https://api.spotify.com/v1/search?q=test&type=track&limit=10&best_match=true&offset=10",
         },
-        best_match: { type: "track", data: track("best") },
+        best_match: { items: [track("best")] },
       });
     }
     return jsonResponse({
@@ -161,6 +161,7 @@ test("Search caps pages, includes best_match, and marks incomplete result sets",
   );
   assert.equal(result.pages, 2);
   assert.equal(result.truncated, true);
+  assert.equal(result.bestMatchIncluded, true);
 });
 
 test("playlist reads request 100 items per page", async () => {

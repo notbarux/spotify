@@ -558,18 +558,21 @@ export default function PlaylistOptimizer({
         await restorePlaylistReplacement(api, plan, userId);
         restoredCount += 1;
       } catch (restoreError) {
-        remainingPlans.push(plan);
+        const requiresJournalRecovery =
+          restoreError instanceof OptimizerPartialOperationError;
+        if (!requiresJournalRecovery) remainingPlans.push(plan);
         errors.push(
           plan.playlistName +
             ": " +
             (restoreError instanceof Error ? restoreError.message : String(restoreError))
         );
         if (
+          requiresJournalRecovery ||
           (restoreError instanceof SpotifyApiRequestError &&
-            (restoreError.isQuotaExceeded || restoreError.isRateLimited)) ||
-          restoreError instanceof OptimizerPartialOperationError
+            (restoreError.isQuotaExceeded || restoreError.isRateLimited))
         ) {
-          // Keep this and every not-yet-attempted restore in history for a later retry.
+          // The operation panel owns partial journal-backed restores.
+          // Keep the current history plan only when no mutation journal exists.
           remainingPlans.push(...plans.slice(index + 1));
           break;
         }
