@@ -643,7 +643,22 @@ export async function replacePlaylistOccurrences(
     );
   }
 
-  const finalItems = await api.getPlaylistItems(scan.playlist.id);
+  let finalItems: SpotifyPlaylistItem[];
+  try {
+    finalItems = await api.getPlaylistItems(scan.playlist.id);
+  } catch (error) {
+    return {
+      status: "unverified",
+      playlistId: scan.playlist.id,
+      playlistName: scan.playlist.name,
+      replacedOccurrences: positions.length,
+      snapshotId,
+      detail:
+        "Spotify ha accettato le richieste di modifica, ma la rilettura della playlist non è riuscita: non è possibile confermare il risultato. Controlla la playlist prima di riprovare. " +
+        (error instanceof Error ? error.message : String(error)),
+    };
+  }
+
   const actualUris = finalItems.map(getItemUri);
   const verified =
     expectedUris.length === actualUris.length &&
