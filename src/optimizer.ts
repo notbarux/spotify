@@ -477,6 +477,71 @@ async function writeCachedFinding(
 }
 
 
+export interface OptimizerCacheExport {
+  exportedAt: string;
+  formatVersion: 1;
+  entryCount: number;
+  entries: Array<{ trackId: string } & CachedOptimizerFinding>;
+}
+
+/**
+ * Collects the complete optimizer findings cache from IndexedDB and the
+ * legacy localStorage fallback. IndexedDB wins when the same track exists
+ * in both stores.
+ */
+export async function exportOptimizerCache(): Promise<OptimizerCacheExport> {
+  const entries = new Map<string, { trackId: string } & CachedOptimizerFinding>();
+  const database = await openOptimizerCacheDb();
+
+  if (database) {
+    try {
+      const stored = await new Promise<Array<{ trackId: string } & CachedOptimizerFinding>>((resolve, reject) => {
+        const transaction = database.transaction(OPTIMIZER_CACHE_STORE, "readonly");
+        const request = transaction.objectStore(OPTIMIZER_CACHE_STORE).getAll();
+        request.onsuccess = () => resolve(request.result || []);
+        request.onerror = () => reject(request.error);
+      });
+      stored.forEach((entry) => {
+        if (entry?.trackId && Array.isArray(entry.alternatives)) {
+          entries.set(entry.trackId, entry);
+        }
+      });
+    } catch {
+      // Continue with the localStorage fallback; export what is accessible.
+    }
+  }
+
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (!key?.startsWith(OPTIMIZER_CACHE_PREFIX)) continue;
+      const trackId = key.slice(OPTIMIZER_CACHE_PREFIX.length);
+      if (!trackId) continue;
+      try {
+        const cached = JSON.parse(localStorage.getItem(key) || "null") as CachedOptimizerFinding | null;
+        if (cached && Array.isArray(cached.alternatives) && !entries.has(trackId)) {
+          entries.set(trackId, { trackId, ...cached });
+        }
+      } catch {
+        // Ignore malformed legacy entries without aborting the export.
+      }
+    }
+  } catch {
+    // Storage can be unavailable in private browsing or restricted contexts.
+  }
+
+  const sortedEntries = [...entries.values()].sort((left, right) =>
+    left.trackId.localeCompare(right.trackId)
+  );
+  return {
+    exportedAt: new Date().toISOString(),
+    formatVersion: 1,
+    entryCount: sortedEntries.length,
+    entries: sortedEntries,
+  };
+}
+
+
 function arraysEqual(
   left: Array<string | null>,
   right: Array<string | null>
