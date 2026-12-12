@@ -511,7 +511,8 @@ export class SpotifyApi {
         if (track?.id) tracksById.set(track.id, track);
       }
 
-      bestMatchIncluded ||= addBestMatch(result.best_match);
+      const pageHasBestMatch = addBestMatch(result.best_match);
+      bestMatchIncluded = bestMatchIncluded || pageHasBestMatch;
 
       const candidateNext = result.tracks?.next || null;
       if (candidateNext) {

@@ -312,6 +312,15 @@ export default function PlaylistOptimizer({
             " tracce con possibili versioni alternative."
       );
     } catch (requestError) {
+      const requestMetrics = api.getRequestMetrics();
+      setAnalysisStats((current) => ({
+        ...current,
+        requests: requestMetrics.totalRequests,
+        searchRequests: requestMetrics.searchRequests,
+        retries: requestMetrics.retries,
+        rateLimitResponses: requestMetrics.rateLimitResponses,
+        quotaExceededResponses: requestMetrics.quotaExceededResponses,
+      }));
       const resumableLimit =
         requestError instanceof SpotifyApiRequestError &&
         (requestError.isQuotaExceeded || requestError.isRateLimited);
@@ -522,6 +531,7 @@ export default function PlaylistOptimizer({
       // The report remains visible during this session if storage is unavailable.
     }
 
+    await refreshOptimizerOperations();
     setNotice(
       completed.length +
         " playlist verificate, " +

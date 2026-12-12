@@ -830,6 +830,7 @@ export async function analyzePlaylistTracks(
   const batchesTotal = Math.ceil(total / batchSize);
   const findings: OptimizerFinding[] = [];
   let completed = 0;
+  let completedBatches = 0;
   let cachedTracks = 0;
   let checkpointFailures = 0;
   let failedSearches = 0;
@@ -842,7 +843,7 @@ export async function analyzePlaylistTracks(
       checkpointFailures,
       failedSearches,
       truncatedSearches,
-      batchesCompleted: Math.floor(processed / batchSize),
+      batchesCompleted: completedBatches,
       batchesTotal,
       requests: metrics.totalRequests,
       searchRequests: metrics.searchRequests,
@@ -1008,6 +1009,7 @@ export async function analyzePlaylistTracks(
 
     findings.push(...batchFindings);
     completed += batchFindings.length;
+    completedBatches += 1;
     reportProgress();
     options.onBatchComplete?.([...findings], getStats());
     if (options.shouldPause?.()) break;

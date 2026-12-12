@@ -258,6 +258,33 @@ test("analysis groups duplicate Spotify IDs and reports one finding per unique t
   assert.deepEqual(findings.find((finding) => finding.id === "same")?.sourcePositions, [0, 1]);
 });
 
+
+test("analysis stops the worker pool when Spotify reports quota exceeded", async () => {
+  const api = {
+    getRequestMetrics: () => ({
+      totalRequests: 1,
+      searchRequests: 1,
+      rateLimitResponses: 1,
+      quotaExceededResponses: 1,
+      retries: 0,
+    }),
+    searchTracks: async () => {
+      throw new SpotifyApiRequestError(
+        "Quota exceeded",
+        429,
+        "QUOTA_EXCEEDED",
+        3600
+      );
+    },
+  } as unknown as SpotifyApi;
+
+  await assert.rejects(
+    analyzePlaylistTracks(api, [{ item: track("quota-stop") }]),
+    (error: unknown) =>
+      error instanceof SpotifyApiRequestError && error.isQuotaExceeded
+  );
+});
+
 test("analysis pauses at the end of a block and returns progressive results", async () => {
   let paused = false;
   const api = {
