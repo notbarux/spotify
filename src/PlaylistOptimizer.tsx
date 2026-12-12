@@ -787,6 +787,7 @@ export default function PlaylistOptimizer({
             <input
               type="checkbox"
               checked={globalPropagationEnabled}
+              disabled={scanLoading || scanResults.length === 0}
               onChange={(event) => toggleGlobalPropagation(event.target.checked)}
             />
             <span>
