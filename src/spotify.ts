@@ -38,6 +38,13 @@ export interface SpotifyRequestMetrics {
   retries: number;
 }
 
+export interface SpotifyTrackSearchResult {
+  tracks: SpotifyTrack[];
+  pages: number;
+  truncated: boolean;
+  bestMatchIncluded: boolean;
+}
+
 export class SpotifyApiRequestError extends Error {
   constructor(
     message: string,
@@ -431,7 +438,7 @@ export class SpotifyApi {
   getPlaylistItems(playlistId: string): Promise<SpotifyPlaylistItem[]> {
     return this.getAll<SpotifyPlaylistItem>(
       "/playlists/" + encodeURIComponent(playlistId) +
-      "/items?limit=50&additional_types=track"
+      "/items?limit=100&additional_types=track"
     );
   }
 
@@ -441,24 +448,94 @@ export class SpotifyApi {
     );
   }
 
-  async searchTracks(query: string): Promise<SpotifyTrack[]> {
+  async searchTracks(
+    query: string,
+    maxPages = 2
+  ): Promise<SpotifyTrackSearchResult> {
+    const pageLimit = Math.min(100, Math.max(1, Math.floor(maxPages) || 1));
     const params = new URLSearchParams({
       q: query,
       type: "track",
       limit: "10",
+      best_match: "true",
     });
     let nextUrl: string | null = API_BASE + "/search?" + params.toString();
-    const tracks: SpotifyTrack[] = [];
+    const tracksById = new Map<string, SpotifyTrack>();
+    let pages = 0;
+    let bestMatchIncluded = false;
 
-    while (nextUrl) {
+    const addTrack = (value: unknown): void => {
+      if (!value || typeof value !== "object") return;
+      const record = value as Record<string, unknown>;
+      const nested = (record.data || record.item || record.track || value) as
+        | Record<string, unknown>;
+      if (
+        nested &&
+        typeof nested === "object" &&
+        typeof nested.id === "string" &&
+        typeof nested.uri === "string" &&
+        (nested.type === undefined || nested.type === "track")
+      ) {
+        const track = nested as unknown as SpotifyTrack;
+        tracksById.set(track.id, track);
+      }
+    };
+
+    while (nextUrl && pages < pageLimit) {
+      const offset = Number(new URL(nextUrl).searchParams.get("offset") || "0");
+      if (!Number.isFinite(offset) || offset < 0 || offset > 1000) break;
+
       const result = await this.request<{
         tracks?: { items?: SpotifyTrack[]; next?: string | null };
+        best_match?: unknown;
       }>(nextUrl);
-      tracks.push(...(result.tracks?.items || []));
-      nextUrl = result.tracks?.next || null;
+      pages += 1;
+
+      for (const track of result.tracks?.items || []) {
+        if (track?.id) tracksById.set(track.id, track);
+      }
+
+      const beforeBestMatch = tracksById.size;
+      addTrack(result.best_match);
+      if (tracksById.size > beforeBestMatch) bestMatchIncluded = true;
+
+      const candidateNext = result.tracks?.next || null;
+      if (candidateNext) {
+        const nextOffset = Number(new URL(candidateNext).searchParams.get("offset") || "0");
+        nextUrl = Number.isFinite(nextOffset) && nextOffset <= 1000
+          ? candidateNext
+          : null;
+      } else {
+        nextUrl = null;
+      }
     }
 
-    return tracks;
+    return {
+      tracks: [...tracksById.values()],
+      pages,
+      truncated: Boolean(nextUrl),
+      bestMatchIncluded,
+    };
+  }
+
+  async addItemsAtPosition(
+    playlistId: string,
+    uris: string[],
+    position: number
+  ): Promise<{ snapshot_id: string }> {
+    if (!uris.length || uris.length > 100) {
+      throw new Error("Spotify consente di inserire da 1 a 100 elementi per richiesta.");
+    }
+    if (!Number.isInteger(position) || position < 0) {
+      throw new Error("La posizione di inserimento non è valida.");
+    }
+    return this.request<{ snapshot_id: string }>(
+      "/playlists/" + encodeURIComponent(playlistId) + "/items",
+      {
+        method: "POST",
+        body: JSON.stringify({ uris, position }),
+      }
+    );
   }
 
   async addItemAtPosition(
@@ -466,30 +543,34 @@ export class SpotifyApi {
     uri: string,
     position: number
   ): Promise<{ snapshot_id: string }> {
-    return this.request<{ snapshot_id: string }>(
-      "/playlists/" + encodeURIComponent(playlistId) + "/items",
-      {
-        method: "POST",
-        body: JSON.stringify({ uris: [uri], position }),
-      }
-    );
+    return this.addItemsAtPosition(playlistId, [uri], position);
   }
 
-  removePlaylistItems(
+  async removePlaylistItems(
     playlistId: string,
     uris: string[],
     snapshotId: string
   ): Promise<{ snapshot_id: string }> {
-    return this.request<{ snapshot_id: string }>(
-      "/playlists/" + encodeURIComponent(playlistId) + "/items",
-      {
-        method: "DELETE",
-        body: JSON.stringify({
-          items: [...new Set(uris)].map((uri) => ({ uri })),
-          snapshot_id: snapshotId,
-        }),
-      }
-    );
+    if (!snapshotId) throw new Error("Snapshot ID mancante: rimozione bloccata.");
+    const uniqueUris = [...new Set(uris)];
+    let currentSnapshotId = snapshotId;
+
+    for (let index = 0; index < uniqueUris.length; index += 100) {
+      const chunk = uniqueUris.slice(index, index + 100);
+      const response = await this.request<{ snapshot_id: string }>(
+        "/playlists/" + encodeURIComponent(playlistId) + "/items",
+        {
+          method: "DELETE",
+          body: JSON.stringify({
+            items: chunk.map((uri) => ({ uri })),
+            snapshot_id: currentSnapshotId,
+          }),
+        }
+      );
+      currentSnapshotId = response.snapshot_id;
+    }
+
+    return { snapshot_id: currentSnapshotId };
   }
 
   async addItemsToPlaylist(playlistId: string, uris: string[]): Promise<void> {

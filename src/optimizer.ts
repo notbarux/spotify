@@ -27,6 +27,8 @@ export interface OptimizerFinding {
   category: "single-in-album" | "same-recording" | "possible-version" | "unresolved";
   confidence: OptimizerConfidence | null;
   reason: string;
+  searchTruncated?: boolean;
+  searchPages?: number;
 }
 
 export interface OptimizerPlaylistMatch {
@@ -251,7 +253,10 @@ const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v3:";
 const LEGACY_OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v2:";
 const OPTIMIZER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const OPTIMIZER_CACHE_DB_NAME = "spotify-tools-optimizer";
+const OPTIMIZER_CACHE_DB_VERSION = 2;
 const OPTIMIZER_CACHE_STORE = "findings";
+const OPTIMIZER_OPERATION_STORE = "operations";
+const OPTIMIZER_OPERATION_FALLBACK_KEY = "spotify-tools-optimizer-operations:v1";
 
 interface CachedOptimizerFinding {
   cachedAt: number;
@@ -259,15 +264,71 @@ interface CachedOptimizerFinding {
   recommendationId: string | null;
   category: OptimizerFinding["category"];
   reason: string;
+  searchTruncated?: boolean;
+  searchPages?: number;
 }
 
 export interface OptimizerAnalysisStats {
   cachedTracks: number;
   checkpointFailures: number;
+  failedSearches: number;
+  truncatedSearches: number;
   batchesCompleted: number;
   batchesTotal: number;
   requests: number;
   searchRequests: number;
+  retries: number;
+  rateLimitResponses: number;
+  quotaExceededResponses: number;
+}
+
+export interface OptimizerAnalysisOptions {
+  batchSize?: number;
+  maxSearchPages?: number;
+  shouldPause?: () => boolean;
+  onBatchComplete?: (
+    findings: OptimizerFinding[],
+    stats: OptimizerAnalysisStats
+  ) => void;
+}
+
+export interface OptimizerInsertRun {
+  position: number;
+  uris: string[];
+}
+
+export type OptimizerOperationStatus = "pending" | "partial" | "conflict" | "completed";
+
+export interface OptimizerOperationJournal {
+  id: string;
+  userId: string;
+  kind: "replace" | "restore";
+  playlistId: string;
+  playlistName: string;
+  createdAt: string;
+  updatedAt: string;
+  initialSnapshotId: string;
+  latestSnapshotId: string;
+  baseUris: Array<string | null>;
+  expectedFinalUris: Array<string | null>;
+  plannedRuns: OptimizerInsertRun[];
+  insertedRunPositions: number[];
+  pendingRunPosition: number | null;
+  removeUris: string[];
+  status: OptimizerOperationStatus;
+  phase: "prepared" | "inserting" | "removing" | "verifying" | "completed";
+  replacementWasPresent: boolean;
+  lastError?: string;
+}
+
+export class OptimizerPartialOperationError extends Error {
+  constructor(
+    message: string,
+    readonly operationId: string
+  ) {
+    super(message);
+    this.name = "OptimizerPartialOperationError";
+  }
 }
 
 let optimizerCacheDbPromise: Promise<IDBDatabase | null> | null = null;
@@ -278,11 +339,17 @@ function openOptimizerCacheDb(): Promise<IDBDatabase | null> {
 
   optimizerCacheDbPromise = new Promise((resolve) => {
     try {
-      const request = indexedDB.open(OPTIMIZER_CACHE_DB_NAME, 1);
+      const request = indexedDB.open(
+        OPTIMIZER_CACHE_DB_NAME,
+        OPTIMIZER_CACHE_DB_VERSION
+      );
       request.onupgradeneeded = () => {
         const database = request.result;
         if (!database.objectStoreNames.contains(OPTIMIZER_CACHE_STORE)) {
           database.createObjectStore(OPTIMIZER_CACHE_STORE, { keyPath: "trackId" });
+        }
+        if (!database.objectStoreNames.contains(OPTIMIZER_OPERATION_STORE)) {
+          database.createObjectStore(OPTIMIZER_OPERATION_STORE, { keyPath: "id" });
         }
       };
       request.onsuccess = () => {
@@ -374,6 +441,8 @@ async function writeCachedFinding(
       recommendationId: finding.recommendation?.track.id || null,
       category: finding.category,
       reason: finding.reason,
+      searchTruncated: finding.searchTruncated,
+      searchPages: finding.searchPages,
     };
     const database = await openOptimizerCacheDb();
     if (database) {
@@ -404,6 +473,325 @@ async function writeCachedFinding(
   }
 }
 
+
+function arraysEqual(
+  left: Array<string | null>,
+  right: Array<string | null>
+): boolean {
+  return left.length === right.length &&
+    left.every((value, index) => value === right[index]);
+}
+
+function getLocalOperationFallback(): OptimizerOperationJournal[] {
+  try {
+    const parsed = JSON.parse(
+      localStorage.getItem(OPTIMIZER_OPERATION_FALLBACK_KEY) || "[]"
+    ) as OptimizerOperationJournal[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveOptimizerOperation(
+  journal: OptimizerOperationJournal
+): Promise<void> {
+  journal.updatedAt = new Date().toISOString();
+  const database = await openOptimizerCacheDb();
+  if (database) {
+    const saved = await new Promise<boolean>((resolve) => {
+      try {
+        const transaction = database.transaction(
+          OPTIMIZER_OPERATION_STORE,
+          "readwrite"
+        );
+        transaction.objectStore(OPTIMIZER_OPERATION_STORE).put(journal);
+        transaction.oncomplete = () => resolve(true);
+        transaction.onerror = () => resolve(false);
+        transaction.onabort = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+    if (saved) return;
+  }
+
+  try {
+    const existing = getLocalOperationFallback().filter(
+      (entry) => entry.id !== journal.id
+    );
+    localStorage.setItem(
+      OPTIMIZER_OPERATION_FALLBACK_KEY,
+      JSON.stringify([journal, ...existing].slice(0, 30))
+    );
+  } catch {
+    throw new Error(
+      "Impossibile salvare il registro di sicurezza nel browser. Nessuna modifica alla playlist è stata avviata."
+    );
+  }
+}
+
+export async function getOptimizerOperations(
+  userId: string
+): Promise<OptimizerOperationJournal[]> {
+  const database = await openOptimizerCacheDb();
+  let stored: OptimizerOperationJournal[] = [];
+  if (database) {
+    try {
+      stored = await new Promise<OptimizerOperationJournal[]>((resolve, reject) => {
+        const transaction = database.transaction(
+          OPTIMIZER_OPERATION_STORE,
+          "readonly"
+        );
+        const request = transaction.objectStore(OPTIMIZER_OPERATION_STORE).getAll();
+        request.onsuccess = () => resolve(request.result || []);
+        request.onerror = () => reject(request.error);
+      });
+    } catch {
+      stored = [];
+    }
+  }
+
+  const fallback = getLocalOperationFallback();
+  const merged = new Map<string, OptimizerOperationJournal>();
+  [...stored, ...fallback].forEach((entry) => {
+    if (entry?.id && entry.userId === userId) {
+      const previous = merged.get(entry.id);
+      if (!previous || previous.updatedAt < entry.updatedAt) {
+        merged.set(entry.id, entry);
+      }
+    }
+  });
+
+  return [...merged.values()].sort(
+    (left, right) => right.updatedAt.localeCompare(left.updatedAt)
+  );
+}
+
+function getInsertedUris(
+  baseUris: Array<string | null>,
+  runs: OptimizerInsertRun[]
+): Array<string | null> {
+  const result = [...baseUris];
+  [...runs]
+    .sort((left, right) => right.position - left.position)
+    .forEach((run) => {
+      result.splice(run.position, 0, ...run.uris);
+    });
+  return result;
+}
+
+function buildInsertRuns(
+  positions: number[],
+  getUris: (positions: number[]) => string[]
+): OptimizerInsertRun[] {
+  const ascending = [...new Set(positions)].sort((left, right) => left - right);
+  const groups: number[][] = [];
+  ascending.forEach((position) => {
+    const last = groups[groups.length - 1];
+    if (last && position === last[last.length - 1] + 1) {
+      last.push(position);
+    } else {
+      groups.push([position]);
+    }
+  });
+
+  return groups
+    .map((group) => ({
+      position: group[0],
+      uris: getUris(group),
+    }))
+    .sort((left, right) => right.position - left.position);
+}
+
+function createOperationId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : "optimizer-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+}
+
+function markOperationConflict(
+  journal: OptimizerOperationJournal,
+  message: string
+): never {
+  journal.status = "conflict";
+  journal.lastError = message;
+  throw new OptimizerPartialOperationError(message, journal.id);
+}
+
+async function readPlaylistState(
+  api: SpotifyApi,
+  playlistId: string
+): Promise<{
+  snapshotId: string;
+  uris: Array<string | null>;
+}> {
+  const before = await api.getPlaylistDetails(playlistId);
+  const items = await api.getPlaylistItems(playlistId);
+  const after = await api.getPlaylistDetails(playlistId);
+  if (!before.snapshot_id || before.snapshot_id !== after.snapshot_id) {
+    throw new Error(
+      "La playlist è cambiata durante la lettura di controllo. Nessuna ulteriore modifica è stata applicata."
+    );
+  }
+  return {
+    snapshotId: after.snapshot_id,
+    uris: items.map(getItemUri),
+  };
+}
+
+async function executeOptimizerOperation(
+  api: SpotifyApi,
+  journal: OptimizerOperationJournal
+): Promise<void> {
+  if (journal.status === "completed") return;
+  if (journal.status === "conflict") {
+    throw new OptimizerPartialOperationError(
+      journal.lastError || "Operazione in conflitto: controllo manuale necessario.",
+      journal.id
+    );
+  }
+
+  try {
+    const initialState = await readPlaylistState(api, journal.playlistId);
+    if (arraysEqual(initialState.uris, journal.expectedFinalUris)) {
+      journal.status = "completed";
+      journal.phase = "completed";
+      journal.latestSnapshotId = initialState.snapshotId;
+      journal.pendingRunPosition = null;
+      journal.lastError = undefined;
+      await saveOptimizerOperation(journal);
+      return;
+    }
+
+    const confirmedRuns = journal.plannedRuns.filter((run) =>
+      journal.insertedRunPositions.includes(run.position)
+    );
+    const withoutPending = getInsertedUris(journal.baseUris, confirmedRuns);
+
+    if (journal.pendingRunPosition !== null) {
+      const pendingRun = journal.plannedRuns.find(
+        (run) => run.position === journal.pendingRunPosition
+      );
+      if (!pendingRun) {
+        markOperationConflict(
+          journal,
+          "Il registro indica un inserimento pendente non presente nel piano. Intervento manuale necessario."
+        );
+      }
+      const withPending = getInsertedUris(
+        journal.baseUris,
+        [...confirmedRuns, pendingRun]
+      );
+      if (arraysEqual(initialState.uris, withPending)) {
+        if (!journal.insertedRunPositions.includes(pendingRun.position)) {
+          journal.insertedRunPositions.push(pendingRun.position);
+        }
+      } else if (!arraysEqual(initialState.uris, withoutPending)) {
+        markOperationConflict(
+          journal,
+          "Il contenuto attuale non coincide né con lo stato precedente né con quello successivo all'ultimo inserimento. Nessuna modifica automatica eseguita."
+        );
+      }
+      journal.pendingRunPosition = null;
+    } else if (!arraysEqual(initialState.uris, withoutPending)) {
+      markOperationConflict(
+        journal,
+        "La playlist è stata modificata al di fuori dell'Optimizer. Il recupero automatico è stato bloccato."
+      );
+    }
+
+    journal.latestSnapshotId = initialState.snapshotId;
+    journal.status = "pending";
+    journal.lastError = undefined;
+    await saveOptimizerOperation(journal);
+
+    for (const run of journal.plannedRuns) {
+      if (journal.insertedRunPositions.includes(run.position)) continue;
+
+      journal.phase = "inserting";
+      journal.pendingRunPosition = run.position;
+      await saveOptimizerOperation(journal);
+
+      const response = await api.addItemsAtPosition(
+        journal.playlistId,
+        run.uris,
+        run.position
+      );
+
+      journal.latestSnapshotId = response.snapshot_id;
+      journal.insertedRunPositions.push(run.position);
+      journal.pendingRunPosition = null;
+      await saveOptimizerOperation(journal);
+    }
+
+    const insertedState = await readPlaylistState(api, journal.playlistId);
+    const expectedInserted = getInsertedUris(
+      journal.baseUris,
+      journal.plannedRuns
+    );
+    if (!arraysEqual(insertedState.uris, expectedInserted)) {
+      markOperationConflict(
+        journal,
+        "La verifica prima della rimozione non coincide con gli inserimenti previsti. Le tracce originali non sono state rimosse."
+      );
+    }
+
+    journal.latestSnapshotId = insertedState.snapshotId;
+    journal.phase = "removing";
+    await saveOptimizerOperation(journal);
+
+    const removal = await api.removePlaylistItems(
+      journal.playlistId,
+      journal.removeUris,
+      journal.latestSnapshotId
+    );
+    journal.latestSnapshotId = removal.snapshot_id;
+    journal.phase = "verifying";
+    await saveOptimizerOperation(journal);
+
+    const finalState = await readPlaylistState(api, journal.playlistId);
+    if (!arraysEqual(finalState.uris, journal.expectedFinalUris)) {
+      markOperationConflict(
+        journal,
+        "La rimozione è stata accettata ma la playlist non corrisponde al risultato previsto. Controlla manualmente il contenuto."
+      );
+    }
+
+    journal.latestSnapshotId = finalState.snapshotId;
+    journal.phase = "completed";
+    journal.status = "completed";
+    journal.pendingRunPosition = null;
+    journal.lastError = undefined;
+    await saveOptimizerOperation(journal);
+  } catch (error) {
+    if (error instanceof OptimizerPartialOperationError) {
+      journal.status = "conflict";
+      journal.lastError = error.message;
+      await saveOptimizerOperation(journal);
+      throw error;
+    }
+
+    journal.status = "partial";
+    journal.lastError = error instanceof Error ? error.message : String(error);
+    await saveOptimizerOperation(journal);
+    throw new OptimizerPartialOperationError(
+      "Operazione parziale registrata (" + journal.id + "): " +
+        journal.lastError +
+        " Le modifiche eseguite sono state conservate nel registro; usa la funzione di recupero per verificare e completare in sicurezza.",
+      journal.id
+    );
+  }
+}
+
+export async function recoverOptimizerOperation(
+  api: SpotifyApi,
+  journal: OptimizerOperationJournal
+): Promise<OptimizerOperationJournal> {
+  await executeOptimizerOperation(api, journal);
+  return journal;
+}
+
 function getRawTrack(item: SpotifyPlaylistItem | null | undefined): SpotifyTrack | null {
   return item?.item ?? item?.track ?? null;
 }
@@ -419,7 +807,8 @@ export async function analyzePlaylistTracks(
     completed: number,
     total: number,
     stats: OptimizerAnalysisStats
-  ) => void
+  ) => void,
+  options: OptimizerAnalysisOptions = {}
 ): Promise<OptimizerFinding[]> {
   const groupedTracks = new Map<string, { track: SpotifyTrack; positions: number[] }>();
 
@@ -427,35 +816,43 @@ export async function analyzePlaylistTracks(
     const track = getTrackFromPlaylistItem(item);
     if (!track) return;
     const existing = groupedTracks.get(track.id);
-    if (existing) {
-      existing.positions.push(position);
-    } else {
-      groupedTracks.set(track.id, { track, positions: [position] });
-    }
+    if (existing) existing.positions.push(position);
+    else groupedTracks.set(track.id, { track, positions: [position] });
   });
 
   const uniqueTracks = [...groupedTracks.values()];
   const total = uniqueTracks.length;
-  const batchSize = 100;
+  const batchSize = Math.min(250, Math.max(25, Math.floor(options.batchSize || 100)));
+  const maxSearchPages = Math.min(5, Math.max(1, Math.floor(options.maxSearchPages || 2)));
   const batchesTotal = Math.ceil(total / batchSize);
   const findings: OptimizerFinding[] = [];
   let completed = 0;
   let cachedTracks = 0;
   let checkpointFailures = 0;
+  let failedSearches = 0;
+  let truncatedSearches = 0;
 
-  const reportProgress = (processed: number) => {
+  const getStats = (): OptimizerAnalysisStats => {
     const metrics = api.getRequestMetrics();
-    onProgress?.(processed, total, {
+    return {
       cachedTracks,
       checkpointFailures,
-      batchesCompleted: Math.floor(processed / batchSize),
+      failedSearches,
+      truncatedSearches,
+      batchesCompleted: Math.ceil(completed / batchSize),
       batchesTotal,
       requests: metrics.totalRequests,
       searchRequests: metrics.searchRequests,
-    });
+      retries: metrics.retries,
+      rateLimitResponses: metrics.rateLimitResponses,
+      quotaExceededResponses: metrics.quotaExceededResponses,
+    };
   };
 
+  const reportProgress = () => onProgress?.(completed, total, getStats());
+
   for (let batchStart = 0; batchStart < total; batchStart += batchSize) {
+    if (options.shouldPause?.()) break;
     const batch = uniqueTracks.slice(batchStart, batchStart + batchSize);
     const batchFindings = await mapWithConcurrency(
       batch,
@@ -469,6 +866,7 @@ export async function analyzePlaylistTracks(
               cached.alternatives.find(
                 (alternative) => alternative.track.id === cached.recommendationId
               ) || null;
+            if (cached.searchTruncated) truncatedSearches += 1;
             return {
               id: track.id,
               sourceTrack: track,
@@ -478,13 +876,21 @@ export async function analyzePlaylistTracks(
               category: cached.category,
               confidence: recommendation?.confidence || cached.alternatives[0]?.confidence || null,
               reason: cached.reason,
+              searchTruncated: cached.searchTruncated,
+              searchPages: cached.searchPages,
             };
           }
 
+          let searchPages = 0;
+          let searchTruncated = false;
+          let catalogTracks: SpotifyTrack[] = [];
           const isrc = track.external_ids?.isrc;
-          let catalogTracks = isrc
-            ? await api.searchTracks("isrc:" + isrc)
-            : [];
+          if (isrc) {
+            const result = await api.searchTracks("isrc:" + isrc, maxSearchPages);
+            catalogTracks.push(...result.tracks);
+            searchPages += result.pages;
+            searchTruncated ||= result.truncated;
+          }
 
           const hasAlternativeAlbum = catalogTracks.some(
             (candidate) =>
@@ -497,13 +903,15 @@ export async function analyzePlaylistTracks(
             const cleanTitle = (track.name || "").replace(/["\\]/g, " ").trim();
             const leadArtist = (track.artists?.[0]?.name || "").replace(/["\\]/g, " ").trim();
             if (cleanTitle && leadArtist) {
-              const query =
-                'track:"' + cleanTitle + '" artist:"' + leadArtist + '"';
-              const titleMatches = await api.searchTracks(query);
-              catalogTracks = [...catalogTracks, ...titleMatches];
+              const query = 'track:"' + cleanTitle + '" artist:"' + leadArtist + '"';
+              const titleMatches = await api.searchTracks(query, maxSearchPages);
+              catalogTracks.push(...titleMatches.tracks);
+              searchPages += titleMatches.pages;
+              searchTruncated ||= titleMatches.truncated;
             }
           }
 
+          if (searchTruncated) truncatedSearches += 1;
           const alternativesById = new Map<string, OptimizerAlternative>();
           catalogTracks.forEach((candidate) => {
             const alternative = compareCandidate(track, candidate);
@@ -553,7 +961,12 @@ export async function analyzePlaylistTracks(
             reason: recommendation?.reason ||
               (alternatives.length
                 ? "Sono presenti possibili versioni, ma nessuna raggiunge una soglia sufficiente per una raccomandazione."
-                : "Nessuna versione alternativa verificabile è stata trovata nel catalogo Spotify."),
+                : "Nessuna versione alternativa verificabile è stata trovata nel catalogo Spotify.") +
+              (searchTruncated
+                ? " Risultati di ricerca limitati dal tetto configurato; approfondisci la ricerca prima di concludere che non esistano alternative."
+                : ""),
+            searchTruncated,
+            searchPages,
           };
           if (!(await writeCachedFinding(track, finding))) checkpointFailures += 1;
           return finding;
@@ -561,9 +974,8 @@ export async function analyzePlaylistTracks(
           if (
             error instanceof SpotifyApiRequestError &&
             (error.isQuotaExceeded || error.isRateLimited)
-          ) {
-            throw error;
-          }
+          ) throw error;
+          failedSearches += 1;
           return {
             id: track.id,
             sourceTrack: track,
@@ -577,12 +989,14 @@ export async function analyzePlaylistTracks(
           };
         }
       },
-      (batchCompleted) => reportProgress(completed + batchCompleted)
+      () => undefined
     );
 
     findings.push(...batchFindings);
-    completed += batch.length;
-    reportProgress(completed);
+    completed += batchFindings.length;
+    reportProgress();
+    options.onBatchComplete?.([...findings], getStats());
+    if (options.shouldPause?.()) break;
   }
 
   return findings;
@@ -674,7 +1088,8 @@ export async function replacePlaylistOccurrences(
   scan: OptimizerPlaylistScan,
   sourceTrack: SpotifyTrack,
   replacementTrack: SpotifyTrack,
-  selectedPositions: number[]
+  selectedPositions: number[],
+  userId = ""
 ): Promise<ReplacementResult> {
   if (!scan.canEdit) {
     throw new Error("Non disponi dei permessi di modifica per questa playlist.");
@@ -706,13 +1121,11 @@ export async function replacePlaylistOccurrences(
   const selectedPositionSet = new Set(positions);
   const selectedUris = new Set<string>();
   positions.forEach((position) => {
-    const item = originalItems[position];
-    const track = getRawTrack(item);
+    const track = getRawTrack(originalItems[position]);
     if (!track?.uri) {
       throw new Error("Una delle posizioni selezionate non contiene più una traccia modificabile.");
     }
-    const exactMatch =
-      track.id === sourceTrack.id || track.uri === sourceTrack.uri;
+    const exactMatch = track.id === sourceTrack.id || track.uri === sourceTrack.uri;
     const linkedMatch = track.linked_from?.id === sourceTrack.id;
     const isrcMatch =
       Boolean(sourceTrack.external_ids?.isrc) &&
@@ -720,9 +1133,8 @@ export async function replacePlaylistOccurrences(
         sourceTrack.external_ids?.isrc?.toUpperCase();
     if (!exactMatch && !linkedMatch && !isrcMatch) {
       throw new Error(
-        "La traccia in posizione " +
-          (position + 1) +
-          " non corrisponde più a quella selezionata. Esegui nuovamente la scansione."
+        "La traccia in posizione " + (position + 1) +
+        " non corrisponde più a quella selezionata. Esegui nuovamente la scansione."
       );
     }
     selectedUris.add(track.uri);
@@ -730,12 +1142,10 @@ export async function replacePlaylistOccurrences(
 
   if (selectedUris.has(replacementTrack.uri)) {
     throw new Error(
-      "La URI sostitutiva coincide con una delle URI originali da rimuovere. Operazione bloccata per evitare di eliminare anche la nuova traccia."
+      "La URI sostitutiva coincide con una delle URI originali da rimuovere. Operazione bloccata."
     );
   }
 
-  // Spotify's documented remove operation targets URIs, not an individual
-  // duplicate position. Never proceed if a URI has unselected occurrences.
   const allPositionsByUri = new Map<string, number[]>();
   originalItems.forEach((item, position) => {
     const uri = getItemUri(item);
@@ -752,125 +1162,85 @@ export async function replacePlaylistOccurrences(
     );
     if (omittedPosition !== undefined) {
       throw new Error(
-        "Spotify rimuove le occorrenze tramite URI e non consente di isolare questo duplicato. " +
-          "Seleziona tutte le occorrenze della stessa traccia in questa playlist (posizioni " +
-          allPositions.map((position) => position + 1).join(", ") +
-          ") oppure escludi la playlist."
+        "Spotify rimuove le occorrenze tramite URI e non isola i duplicati per posizione. " +
+        "Seleziona tutte le occorrenze della stessa URI (posizioni " +
+        allPositions.map((position) => position + 1).join(", ") +
+        ") oppure escludi la playlist."
       );
     }
   });
 
-  const expectedBeforeUris = originalItems.map(getItemUri);
-  const expectedUris = originalItems.map((item, position) =>
-    selectedPositionSet.has(position)
-      ? replacementTrack.uri
-      : getItemUri(item)
+  const originalUris = originalItems.map(getItemUri);
+  const expectedFinalUris = originalItems.map((item, position) =>
+    selectedPositionSet.has(position) ? replacementTrack.uri : getItemUri(item)
   );
-  const replacementWasPresent = expectedBeforeUris.includes(replacementTrack.uri);
+  const replacementWasPresent = originalUris.includes(replacementTrack.uri);
   const originalOccurrences = positions.map((position) => ({
     position,
     uri: getItemUri(originalItems[position]) || "",
   }));
+  const plannedRuns = buildInsertRuns(
+    positions,
+    (group) => group.map(() => replacementTrack.uri)
+  );
 
-  // Insert the replacement from the end towards the start so original indexes
-  // stay valid, then remove all selected original URIs in one snapshot-aware call.
-  let snapshotId = confirmationDetails.snapshot_id;
-  let insertedCopies = 0;
-  try {
-    for (const position of [...positions].sort((a, b) => b - a)) {
-      const response = await api.addItemAtPosition(
-        scan.playlist.id,
-        replacementTrack.uri,
-        position
-      );
-      snapshotId = response.snapshot_id;
-      insertedCopies += 1;
-    }
+  const journal: OptimizerOperationJournal = {
+    id: createOperationId(),
+    userId,
+    kind: "replace",
+    playlistId: scan.playlist.id,
+    playlistName: scan.playlist.name,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    initialSnapshotId: confirmationDetails.snapshot_id || "",
+    latestSnapshotId: confirmationDetails.snapshot_id || "",
+    baseUris: originalUris,
+    expectedFinalUris,
+    plannedRuns,
+    insertedRunPositions: [],
+    pendingRunPosition: null,
+    removeUris: [...selectedUris],
+    status: "pending",
+    phase: "prepared",
+    replacementWasPresent,
+  };
 
-    const beforeRemoval = await api.getPlaylistDetails(scan.playlist.id);
-    if (beforeRemoval.snapshot_id !== snapshotId) {
-      throw new Error(
-        "La playlist è cambiata durante l'inserimento delle versioni sostitutive. " +
-          "Le originali non sono state rimosse; controlla i duplicati prima di riprovare."
-      );
-    }
+  // Persist the recovery journal before the first mutating request.
+  await saveOptimizerOperation(journal);
+  await executeOptimizerOperation(api, journal);
 
-    const removalResponse = await api.removePlaylistItems(
-      scan.playlist.id,
-      [...selectedUris],
-      snapshotId
-    );
-    snapshotId = removalResponse.snapshot_id;
-  } catch (error) {
-    if (
-      error instanceof SpotifyApiRequestError &&
-      (error.isQuotaExceeded || error.isRateLimited)
-    ) {
-      throw error;
-    }
-    throw new Error(
-      "Operazione parziale: " +
-        insertedCopies +
-        " versioni sostitutive inserite, ma le tracce originali potrebbero essere ancora presenti. " +
-        "Verifica la playlist prima di riprovare. " +
-        (error instanceof Error ? error.message : String(error))
-    );
-  }
-
-  let finalItems: SpotifyPlaylistItem[];
-  try {
-    finalItems = await api.getPlaylistItems(scan.playlist.id);
-  } catch (error) {
-    return {
-      status: "unverified",
-      playlistId: scan.playlist.id,
-      playlistName: scan.playlist.name,
-      replacedOccurrences: positions.length,
-      snapshotId,
-      detail:
-        "Spotify ha accettato le richieste di modifica, ma la rilettura della playlist non è riuscita: non è possibile confermare il risultato. Controlla la playlist prima di riprovare. " +
-        (error instanceof Error ? error.message : String(error)),
-    };
-  }
-
-  const actualUris = finalItems.map(getItemUri);
-  const verified =
-    expectedUris.length === actualUris.length &&
-    expectedUris.every((uri, index) => uri === actualUris[index]);
-
-  const undoPlan: OptimizerUndoPlan | undefined =
-    verified && !replacementWasPresent
-      ? {
-          playlistId: scan.playlist.id,
-          playlistName: scan.playlist.name,
-          snapshotId,
-          replacementUri: replacementTrack.uri,
-          replacementWasPresent,
-          originalOccurrences,
-          expectedAfterUris: expectedUris,
-          expectedBeforeUris,
-        }
-      : undefined;
+  const undoPlan: OptimizerUndoPlan | undefined = !replacementWasPresent
+    ? {
+        playlistId: scan.playlist.id,
+        playlistName: scan.playlist.name,
+        snapshotId: journal.latestSnapshotId,
+        replacementUri: replacementTrack.uri,
+        replacementWasPresent,
+        originalOccurrences,
+        expectedAfterUris: expectedFinalUris,
+        expectedBeforeUris: originalUris,
+      }
+    : undefined;
 
   return {
-    status: verified ? "completed" : "unverified",
+    status: "completed",
     playlistId: scan.playlist.id,
     playlistName: scan.playlist.name,
     replacedOccurrences: positions.length,
-    snapshotId,
+    snapshotId: journal.latestSnapshotId,
     undoPlan,
-    detail: verified
-      ? "Sostituzione verificata: numero, ordine e URI delle tracce corrispondono all'anteprima." +
-        (undoPlan
-          ? " Ripristino disponibile finché la playlist non cambia."
-          : " Ripristino automatico non disponibile: la versione sostitutiva era già presente nella playlist.")
-      : "Le richieste di modifica sono state accettate, ma la verifica finale non corrisponde all'anteprima. Controlla la playlist manualmente.",
+    detail:
+      "Sostituzione verificata: numero, ordine e URI delle tracce corrispondono all'anteprima." +
+      (undoPlan
+        ? " Ripristino disponibile finché la playlist non cambia."
+        : " Ripristino automatico non disponibile: la versione sostitutiva era già presente nella playlist."),
   };
 }
 
 export async function restorePlaylistReplacement(
   api: SpotifyApi,
-  plan: OptimizerUndoPlan
+  plan: OptimizerUndoPlan,
+  userId = ""
 ): Promise<void> {
   if (plan.replacementWasPresent) {
     throw new Error("La versione sostitutiva era già presente: il ripristino automatico non è sicuro.");
@@ -878,7 +1248,9 @@ export async function restorePlaylistReplacement(
 
   const details = await api.getPlaylistDetails(plan.playlistId);
   if (details.snapshot_id !== plan.snapshotId) {
-    throw new Error("La playlist è cambiata dopo la sostituzione. Ripristino bloccato per non sovrascrivere modifiche successive.");
+    throw new Error(
+      "La playlist è cambiata dopo la sostituzione. Ripristino bloccato per non sovrascrivere modifiche successive."
+    );
   }
 
   const currentItems = await api.getPlaylistItems(plan.playlistId);
@@ -888,65 +1260,49 @@ export async function restorePlaylistReplacement(
   }
 
   const currentUris = currentItems.map(getItemUri);
-  const matchesExpected =
-    currentUris.length === plan.expectedAfterUris.length &&
-    plan.expectedAfterUris.every((uri, index) => uri === currentUris[index]);
-  if (!matchesExpected) {
-    throw new Error("Il contenuto attuale non coincide con quello della sostituzione registrata. Ripristino bloccato.");
-  }
-
-  let snapshotId = plan.snapshotId;
-  let restoredCopies = 0;
-  try {
-    for (const occurrence of [...plan.originalOccurrences].sort(
-      (left, right) => right.position - left.position
-    )) {
-      if (!occurrence.uri) {
-        throw new Error("URI originale non disponibile per una delle occorrenze.");
-      }
-      const response = await api.addItemAtPosition(
-        plan.playlistId,
-        occurrence.uri,
-        occurrence.position
-      );
-      snapshotId = response.snapshot_id;
-      restoredCopies += 1;
-    }
-
-    const beforeRemoval = await api.getPlaylistDetails(plan.playlistId);
-    if (beforeRemoval.snapshot_id !== snapshotId) {
-      throw new Error(
-        "La playlist è cambiata durante il ripristino. Le versioni originali reinserite potrebbero essere presenti insieme alla sostitutiva."
-      );
-    }
-
-    const removal = await api.removePlaylistItems(
-      plan.playlistId,
-      [plan.replacementUri],
-      snapshotId
-    );
-    snapshotId = removal.snapshot_id;
-  } catch (error) {
-    if (
-      error instanceof SpotifyApiRequestError &&
-      (error.isQuotaExceeded || error.isRateLimited)
-    ) {
-      throw error;
-    }
+  if (!arraysEqual(currentUris, plan.expectedAfterUris)) {
     throw new Error(
-      "Ripristino parziale: " +
-        restoredCopies +
-        " tracce originali reinserite, ma la versione sostitutiva potrebbe essere ancora presente. " +
-        (error instanceof Error ? error.message : String(error))
+      "Il contenuto attuale non coincide con quello della sostituzione registrata. Ripristino bloccato."
     );
   }
 
-  const restoredItems = await api.getPlaylistItems(plan.playlistId);
-  const restoredUris = restoredItems.map(getItemUri);
-  const restoredCorrectly =
-    restoredUris.length === plan.expectedBeforeUris.length &&
-    plan.expectedBeforeUris.every((uri, index) => uri === restoredUris[index]);
-  if (!restoredCorrectly) {
-    throw new Error("Ripristino eseguito ma non verificato: controlla manualmente la playlist.");
+  const originalOccurrences = [...plan.originalOccurrences].sort(
+    (left, right) => left.position - right.position
+  );
+  if (originalOccurrences.some((occurrence) => !occurrence.uri)) {
+    throw new Error("URI originale non disponibile per una delle occorrenze.");
   }
+
+  const plannedRuns = buildInsertRuns(
+    originalOccurrences.map((occurrence) => occurrence.position),
+    (positions) => positions.map(
+      (position) =>
+        originalOccurrences.find((occurrence) => occurrence.position === position)!.uri
+    )
+  );
+
+  const journal: OptimizerOperationJournal = {
+    id: createOperationId(),
+    userId,
+    kind: "restore",
+    playlistId: plan.playlistId,
+    playlistName: plan.playlistName,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    initialSnapshotId: confirmation.snapshot_id || "",
+    latestSnapshotId: confirmation.snapshot_id || "",
+    baseUris: currentUris,
+    expectedFinalUris: plan.expectedBeforeUris,
+    plannedRuns,
+    insertedRunPositions: [],
+    pendingRunPosition: null,
+    removeUris: [plan.replacementUri],
+    status: "pending",
+    phase: "prepared",
+    replacementWasPresent: false,
+  };
+
+  await saveOptimizerOperation(journal);
+  await executeOptimizerOperation(api, journal);
 }
+
