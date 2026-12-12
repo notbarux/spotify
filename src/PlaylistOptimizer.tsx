@@ -57,6 +57,17 @@ type OptimizerFilter =
   | "high"
   | "review";
 
+function formatElapsed(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const centiseconds = Math.floor((milliseconds % 1000) / 10);
+  return hours > 0
+    ? `${hours}h ${String(minutes).padStart(2, "0")}m ${String(seconds).padStart(2, "0")}s`
+    : `${minutes}m ${String(seconds).padStart(2, "0")}.${String(centiseconds).padStart(2, "0")}s`;
+}
+
 function durationLabel(durationMs?: number): string {
   if (typeof durationMs !== "number" || !Number.isFinite(durationMs)) return "—";
   const seconds = Math.floor(durationMs / 1000);
@@ -131,6 +142,31 @@ export default function PlaylistOptimizer({
   const [searchPacing, setSearchPacing] = useState("300");
   const [searchDepth, setSearchDepth] = useState("1");
   const [analysisPaused, setAnalysisPaused] = useState(false);
+  const [runMetrics, setRunMetrics] = useState<{
+    elapsedMs: number;
+    playlistItems: number;
+    uniqueTracks: number;
+    processedTracks: number;
+    cachedTracks: number;
+    requests: number;
+    searchRequests: number;
+    retries: number;
+    rateLimitResponses: number;
+    quotaExceededResponses: number;
+    failedSearches: number;
+    truncatedSearches: number;
+    checkpointFailures: number;
+    batchesCompleted: number;
+    batchesTotal: number;
+    alternatives: number;
+    recommendations: number;
+    highConfidence: number;
+    mediumConfidence: number;
+    lowConfidence: number;
+    searchPages: number;
+    searchDepth: number;
+  } | null>(null);
+  const [showAnalysisModal, setShowAnalysisModal] = useState(false);
   const pauseAnalysisRef = useRef(false);
   const [optimizerOperations, setOptimizerOperations] = useState<OptimizerOperationJournal[]>([]);
   const [recoveringOperationId, setRecoveringOperationId] = useState<string | null>(null);
@@ -272,6 +308,18 @@ export default function PlaylistOptimizer({
   async function analyzeSelectedPlaylist(): Promise<void> {
     if (!api || !selectedPlaylist) return;
     setAnalysisLoading(true);
+    setRunMetrics(null);
+    setShowAnalysisModal(false);
+    let runFindings: OptimizerFinding[] = [];
+    let playlistItemCount = 0;
+    let uniqueTrackCount = 0;
+    let latestStats: OptimizerAnalysisStats = {
+      cachedTracks: 0, checkpointFailures: 0, failedSearches: 0,
+      truncatedSearches: 0, batchesCompleted: 0, batchesTotal: 0,
+      requests: 0, searchRequests: 0, retries: 0,
+      rateLimitResponses: 0, quotaExceededResponses: 0,
+    };
+    const runStartedAt = performance.now();
     setAnalysisFindings([]);
     setAnalysisPlaylist(selectedPlaylist);
     setSelectedFindingId("");
@@ -303,10 +351,13 @@ export default function PlaylistOptimizer({
       api.setSearchRequestIntervalMs(Number(searchPacing));
       api.resetRequestMetrics();
       const items = await api.getPlaylistItems(selectedPlaylist.id);
+      playlistItemCount = items.length;
       const findings = await analyzePlaylistTracks(
         api,
         items,
         (completed, total, stats) => {
+          uniqueTrackCount = total;
+          latestStats = stats;
           setAnalysisProgress({ completed, total });
           setAnalysisStats(stats);
         },
@@ -315,11 +366,14 @@ export default function PlaylistOptimizer({
           maxSearchPages: Number(searchDepth),
           shouldPause: () => pauseAnalysisRef.current,
           onBatchComplete: (partialFindings, stats) => {
+            runFindings = partialFindings;
+            latestStats = stats;
             setAnalysisFindings(partialFindings);
             setAnalysisStats(stats);
           },
         }
       );
+      runFindings = findings;
       setAnalysisFindings(findings);
       const paused = pauseAnalysisRef.current;
       setAnalysisPaused(paused);
@@ -336,6 +390,14 @@ export default function PlaylistOptimizer({
       );
     } catch (requestError) {
       const requestMetrics = api.getRequestMetrics();
+      latestStats = {
+        ...latestStats,
+        requests: requestMetrics.totalRequests,
+        searchRequests: requestMetrics.searchRequests,
+        retries: requestMetrics.retries,
+        rateLimitResponses: requestMetrics.rateLimitResponses,
+        quotaExceededResponses: requestMetrics.quotaExceededResponses,
+      };
       setAnalysisStats((current) => ({
         ...current,
         requests: requestMetrics.totalRequests,
@@ -355,6 +417,33 @@ export default function PlaylistOptimizer({
             : "")
       );
     } finally {
+      const requestMetrics = api.getRequestMetrics();
+      const completedAt = performance.now();
+      const recommendations = runFindings.filter((finding) => finding.recommendation).length;
+      setRunMetrics({
+        elapsedMs: completedAt - runStartedAt,
+        playlistItems: playlistItemCount,
+        uniqueTracks: uniqueTrackCount,
+        processedTracks: runFindings.length,
+        cachedTracks: latestStats.cachedTracks,
+        requests: requestMetrics.totalRequests,
+        searchRequests: requestMetrics.searchRequests,
+        retries: requestMetrics.retries,
+        rateLimitResponses: requestMetrics.rateLimitResponses,
+        quotaExceededResponses: requestMetrics.quotaExceededResponses,
+        failedSearches: latestStats.failedSearches,
+        truncatedSearches: latestStats.truncatedSearches,
+        checkpointFailures: latestStats.checkpointFailures,
+        batchesCompleted: latestStats.batchesCompleted,
+        batchesTotal: latestStats.batchesTotal,
+        alternatives: runFindings.reduce((sum, finding) => sum + finding.alternatives.length, 0),
+        recommendations,
+        highConfidence: runFindings.filter((finding) => finding.confidence === "alta").length,
+        mediumConfidence: runFindings.filter((finding) => finding.confidence === "media").length,
+        lowConfidence: runFindings.filter((finding) => finding.confidence === "bassa").length,
+        searchPages: runFindings.reduce((sum, finding) => sum + (finding.searchPages || 0), 0),
+        searchDepth: Number(searchDepth),
+      });
       setAnalysisLoading(false);
     }
   }
@@ -718,6 +807,8 @@ export default function PlaylistOptimizer({
                     quotaExceededResponses: 0,
                   });
                   setAnalysisPaused(false);
+                  setRunMetrics(null);
+                  setShowAnalysisModal(false);
                   pauseAnalysisRef.current = false;
                 }}
               >
@@ -807,6 +898,14 @@ export default function PlaylistOptimizer({
                   Checkpoint non salvati: {analysisStats.checkpointFailures}
                 </span>
               )}
+            </div>
+          )}
+          {runMetrics && !analysisLoading && (
+            <div className="optimizer-run-report-action">
+              <span>Run {analysisPaused ? "in pausa" : "terminata"} · {formatElapsed(runMetrics.elapsedMs)}</span>
+              <button type="button" className="secondary-button" onClick={() => setShowAnalysisModal(true)}>
+                Analisi della run
+              </button>
             </div>
           )}
           <p className="optimizer-local-cache-note">
@@ -1297,6 +1396,49 @@ export default function PlaylistOptimizer({
             ))}
           </details>
         </section>
+      )}
+
+      {showAnalysisModal && runMetrics && (
+        <div className="optimizer-modal-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setShowAnalysisModal(false);
+        }}>
+          <section className="optimizer-analysis-modal" role="dialog" aria-modal="true" aria-labelledby="optimizer-analysis-title">
+            <div className="optimizer-analysis-modal-header">
+              <div>
+                <span className="eyebrow">REPORT DI ESECUZIONE</span>
+                <h2 id="optimizer-analysis-title">Metriche della run</h2>
+                <p>{analysisPlaylist?.name || "Playlist"} · profondità ricerca {runMetrics.searchDepth}</p>
+              </div>
+              <button type="button" className="secondary-button" onClick={() => setShowAnalysisModal(false)} aria-label="Chiudi analisi">Chiudi</button>
+            </div>
+            <div className="optimizer-analysis-modal-grid">
+              <article className="optimizer-analysis-stat optimizer-analysis-stat-primary"><span>Tempo totale</span><strong>{formatElapsed(runMetrics.elapsedMs)}</strong><small>Tempo wall-clock, inclusi attese e pacing</small></article>
+              <article className="optimizer-analysis-stat optimizer-analysis-stat-primary"><span>Richieste Spotify</span><strong>{runMetrics.requests.toLocaleString("it-IT")}</strong><small>{runMetrics.searchRequests} search · {runMetrics.requests - runMetrics.searchRequests} altre</small></article>
+              <article className="optimizer-analysis-stat"><span>Tracce playlist</span><strong>{runMetrics.playlistItems.toLocaleString("it-IT")}</strong><small>{runMetrics.uniqueTracks} ID unici</small></article>
+              <article className="optimizer-analysis-stat"><span>Tracce elaborate</span><strong>{runMetrics.processedTracks.toLocaleString("it-IT")}</strong><small>{Math.max(0, runMetrics.uniqueTracks - runMetrics.processedTracks)} non elaborate in questa run</small></article>
+              <article className="optimizer-analysis-stat"><span>Cache hit</span><strong>{runMetrics.cachedTracks.toLocaleString("it-IT")}</strong><small>{runMetrics.processedTracks ? `${(runMetrics.cachedTracks / runMetrics.processedTracks * 100).toFixed(1)}% delle elaborate` : "—"}</small></article>
+              <article className="optimizer-analysis-stat"><span>Throughput</span><strong>{runMetrics.elapsedMs > 0 ? (runMetrics.processedTracks / (runMetrics.elapsedMs / 60000)).toFixed(1) : "—"}</strong><small>tracce elaborate / minuto</small></article>
+              <article className="optimizer-analysis-stat"><span>Richieste per traccia</span><strong>{runMetrics.processedTracks ? (runMetrics.requests / runMetrics.processedTracks).toFixed(2) : "—"}</strong><small>media sull'intera run</small></article>
+              <article className="optimizer-analysis-stat"><span>Tempo per richiesta</span><strong>{runMetrics.requests ? `${(runMetrics.elapsedMs / runMetrics.requests / 1000).toFixed(2)} s` : "—"}</strong><small>tempo run / richieste, non latenza HTTP</small></article>
+              <article className="optimizer-analysis-stat"><span>Pagine di ricerca</span><strong>{runMetrics.searchPages}</strong><small>{runMetrics.processedTracks - runMetrics.cachedTracks > 0 ? (runMetrics.searchPages / (runMetrics.processedTracks - runMetrics.cachedTracks)).toFixed(2) : "0.00"} per traccia non in cache</small></article>
+              <article className="optimizer-analysis-stat"><span>Alternative individuate</span><strong>{runMetrics.alternatives}</strong><small>{runMetrics.recommendations} raccomandazioni</small></article>
+              <article className="optimizer-analysis-stat"><span>Affidabilità alta / media / bassa</span><strong>{runMetrics.highConfidence} / {runMetrics.mediumConfidence} / {runMetrics.lowConfidence}</strong><small>classificazione delle tracce elaborate</small></article>
+              <article className="optimizer-analysis-stat"><span>Blocchi completati</span><strong>{runMetrics.batchesCompleted} / {runMetrics.batchesTotal}</strong><small>batch da 100 tracce al massimo</small></article>
+            </div>
+            <div className="optimizer-analysis-modal-section">
+              <h3>Qualità e anomalie</h3>
+              <div className="optimizer-analysis-detail-grid">
+                <span>Ricerche fallite <strong>{runMetrics.failedSearches}</strong></span>
+                <span>Ricerche troncate <strong>{runMetrics.truncatedSearches}</strong></span>
+                <span>Checkpoint non salvati <strong>{runMetrics.checkpointFailures}</strong></span>
+                <span>Retry <strong>{runMetrics.retries}</strong></span>
+                <span>Risposte HTTP 429 <strong>{runMetrics.rateLimitResponses}</strong></span>
+                <span>Risposte quota superata <strong>{runMetrics.quotaExceededResponses}</strong></span>
+              </div>
+            </div>
+            <p className="optimizer-analysis-modal-note">Le medie sono calcolate sui dati effettivamente osservati in questa run. Le richieste includono la lettura iniziale della playlist; il tempo per richiesta è un rapporto sul tempo totale e non misura la latenza isolata delle chiamate.</p>
+          </section>
+        </div>
       )}
 
       <p className="optimizer-attribution">
