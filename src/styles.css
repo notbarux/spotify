@@ -1042,3 +1042,29 @@ input, select, textarea { color-scheme: dark; }
   overflow-wrap: anywhere;
 }
 .optimizer-restore-button { justify-self: start; padding: 6px 11px; font-size: 10px; }
+
+.optimizer-global-propagation {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 15px;
+  border: 1px solid #347a47;
+  border-radius: 11px;
+  background: #18251c;
+  cursor: pointer;
+}
+.optimizer-global-propagation input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: #1ed760;
+}
+.optimizer-global-propagation > span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.optimizer-global-propagation strong { color: #e6f4e9; font-size: 11px; }
+.optimizer-global-propagation small { color: #a9b8ad; font-size: 9px; line-height: 1.55; }

@@ -116,6 +116,7 @@ export default function PlaylistOptimizer({
   const [scanLoading, setScanLoading] = useState(false);
   const [scanProgress, setScanProgress] = useState({ completed: 0, total: 0 });
   const [selectedOccurrenceKeys, setSelectedOccurrenceKeys] = useState<string[]>([]);
+  const [globalPropagationEnabled, setGlobalPropagationEnabled] = useState(true);
   const [applyLoading, setApplyLoading] = useState(false);
   const [operationResults, setOperationResults] = useState<
     Array<ReplacementResult | { playlistName: string; detail: string; status: "failed" }>
@@ -177,6 +178,7 @@ export default function PlaylistOptimizer({
     setScanResults([]);
     setScanErrors([]);
     setSelectedOccurrenceKeys([]);
+    setGlobalPropagationEnabled(true);
     setOperationResults([]);
     setNotice("");
     setError("");
@@ -257,6 +259,19 @@ export default function PlaylistOptimizer({
     } finally {
       setScanLoading(false);
     }
+  }
+
+  function toggleGlobalPropagation(enabled: boolean): void {
+    setGlobalPropagationEnabled(enabled);
+    setSelectedOccurrenceKeys(
+      scanResults.flatMap((scan) =>
+        scan.canEdit && (enabled || scan.playlist.id === analysisPlaylist?.id)
+          ? scan.matches
+              .filter((match) => match.matchType === "spotify-id")
+              .map((match) => scan.playlist.id + "::" + match.position)
+          : []
+      )
+    );
   }
 
   function toggleOccurrence(key: string): void {
@@ -767,6 +782,22 @@ export default function PlaylistOptimizer({
               Conferma manuale richiesta
             </span>
           </div>
+
+          <label className="optimizer-global-propagation">
+            <input
+              type="checkbox"
+              checked={globalPropagationEnabled}
+              onChange={(event) => toggleGlobalPropagation(event.target.checked)}
+            />
+            <span>
+              <strong>Applica questa sostituzione a tutte le playlist</strong>
+              <small>
+                {globalPropagationEnabled
+                  ? "Attivo: le corrispondenze esatte per Spotify ID sono selezionate in tutte le playlist modificabili. Le corrispondenze ISRC e relink richiedono selezione manuale."
+                  : "Disattivato: sono selezionate solo le corrispondenze esatte nella playlist analizzata. Puoi aggiungere altre playlist manualmente."}
+              </small>
+            </span>
+          </label>
 
           <div className="optimizer-scan-toolbar">
             <span>
