@@ -26,8 +26,36 @@ interface SpotifyTokenPayload {
 }
 
 interface SpotifyApiError {
-  error?: { message?: string };
+  error?: { message?: string; reason?: string };
   error_description?: string;
+}
+
+export interface SpotifyRequestMetrics {
+  totalRequests: number;
+  searchRequests: number;
+  rateLimitResponses: number;
+  quotaExceededResponses: number;
+  retries: number;
+}
+
+export class SpotifyApiRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly reason?: string,
+    readonly retryAfterSeconds?: number
+  ) {
+    super(message);
+    this.name = "SpotifyApiRequestError";
+  }
+
+  get isQuotaExceeded(): boolean {
+    return this.reason === "QUOTA_EXCEEDED";
+  }
+
+  get isRateLimited(): boolean {
+    return this.status === 429;
+  }
 }
 
 let spotifyCallbackPromise: Promise<SpotifySession | null> | null = null;
@@ -239,13 +267,61 @@ export async function refreshSpotifyToken(refreshToken: string): Promise<Spotify
 }
 
 export class SpotifyApi {
+  private requestMetrics: SpotifyRequestMetrics = {
+    totalRequests: 0,
+    searchRequests: 0,
+    rateLimitResponses: 0,
+    quotaExceededResponses: 0,
+    retries: 0,
+  };
+  private nextSearchRequestAt = 0;
+  private searchRequestIntervalMs = 180;
+
   constructor(private readonly getAccessToken: () => Promise<string>) {}
+
+  getRequestMetrics(): SpotifyRequestMetrics {
+    return { ...this.requestMetrics };
+  }
+
+  resetRequestMetrics(): void {
+    this.requestMetrics = {
+      totalRequests: 0,
+      searchRequests: 0,
+      rateLimitResponses: 0,
+      quotaExceededResponses: 0,
+      retries: 0,
+    };
+  }
+
+  setSearchRequestIntervalMs(milliseconds: number): void {
+    this.searchRequestIntervalMs = Number.isFinite(milliseconds)
+      ? Math.min(2000, Math.max(0, Math.round(milliseconds)))
+      : 180;
+  }
+
+  private async paceSearchRequest(url: string, method: string): Promise<void> {
+    if (method !== "GET" || !url.includes("/search")) return;
+    const now = Date.now();
+    const startAt = Math.max(now, this.nextSearchRequestAt);
+    this.nextSearchRequestAt = startAt + this.searchRequestIntervalMs;
+    if (startAt > now) {
+      await new Promise((resolve) => window.setTimeout(resolve, startAt - now));
+    }
+  }
 
   async request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
     const accessToken = await this.getAccessToken();
     const url = path.startsWith("http") ? path : API_BASE + path;
+    const method = (options.method || "GET").toUpperCase();
+    const isSearchRequest = method === "GET" && url.includes("/search");
     let response: Response;
+    let payload: SpotifyApiError = {};
+
     for (let attempt = 0; ; attempt += 1) {
+      await this.paceSearchRequest(url, method);
+      this.requestMetrics.totalRequests += 1;
+      if (isSearchRequest) this.requestMetrics.searchRequests += 1;
+
       response = await fetch(url, {
         ...options,
         headers: {
@@ -254,27 +330,80 @@ export class SpotifyApi {
           ...options.headers,
         },
       });
-      if (response.status !== 429 || attempt >= 2) break;
 
-      const retryAfter = Number(response.headers.get("Retry-After"));
+      if (response.status !== 429) break;
+
+      this.requestMetrics.rateLimitResponses += 1;
+      payload = await response.json().catch(() => ({})) as SpotifyApiError;
+      const reason = payload.error?.reason;
+      const retryAfterHeader = response.headers.get("Retry-After");
+      const parsedRetryAfter = retryAfterHeader === null
+        ? Number.NaN
+        : Number(retryAfterHeader);
+      const retryAfterSeconds =
+        Number.isFinite(parsedRetryAfter) && parsedRetryAfter >= 0
+          ? parsedRetryAfter
+          : undefined;
+      const message =
+        payload.error?.message ||
+        payload.error_description ||
+        "Spotify ha applicato un limite alle richieste (HTTP 429).";
+
+      if (reason === "QUOTA_EXCEEDED") {
+        this.requestMetrics.quotaExceededResponses += 1;
+        throw new SpotifyApiRequestError(
+          "Quota Personal Spotify esaurita (QUOTA_EXCEEDED). L'operazione è stata fermata senza ulteriori tentativi. Attendi il ripristino indicato da Spotify e riprendi: i brani già analizzati restano salvati nel checkpoint locale.",
+          429,
+          reason,
+          retryAfterSeconds
+        );
+      }
+
+      // Never replay mutations automatically: a timed-out write must not be duplicated.
+      if (method !== "GET" || attempt >= 2) {
+        throw new SpotifyApiRequestError(
+          message + (retryAfterSeconds !== undefined
+            ? " Retry-After: " + retryAfterSeconds + " secondi."
+            : ""),
+          429,
+          reason,
+          retryAfterSeconds
+        );
+      }
+
       const delaySeconds =
-        Number.isFinite(retryAfter) && retryAfter > 0
-          ? retryAfter
+        retryAfterSeconds !== undefined && retryAfterSeconds > 0
+          ? retryAfterSeconds
           : Math.pow(2, attempt);
+
+      // Do not keep a browser tab blocked for a long server cooldown.
+      // The persisted analysis checkpoint allows the user to resume later.
+      if (delaySeconds > 60) {
+        throw new SpotifyApiRequestError(
+          message + " Riprova tra " + delaySeconds + " secondi; l'analisi può essere ripresa dal checkpoint.",
+          429,
+          reason,
+          retryAfterSeconds
+        );
+      }
+
+      this.requestMetrics.retries += 1;
       await new Promise((resolve) =>
-        window.setTimeout(resolve, Math.min(delaySeconds, 3600) * 1000)
+        window.setTimeout(resolve, delaySeconds * 1000)
       );
     }
 
     if (response.status === 204) return null as T;
 
-    const payload = await response.json().catch(() => ({})) as SpotifyApiError;
+    if (response.status !== 429) {
+      payload = await response.json().catch(() => ({})) as SpotifyApiError;
+    }
     if (!response.ok) {
       const message =
         payload.error?.message ||
         payload.error_description ||
         "Spotify API: richiesta non riuscita (" + response.status + ").";
-      throw new Error(message);
+      throw new SpotifyApiRequestError(message, response.status, payload.error?.reason);
     }
     return payload as T;
   }

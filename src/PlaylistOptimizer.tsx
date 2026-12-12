@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import type { SpotifyApi } from "./spotify";
+import { SpotifyApi, SpotifyApiRequestError } from "./spotify";
 import {
   analyzePlaylistTracks,
   replacePlaylistOccurrences,
@@ -18,6 +18,7 @@ import {
 } from "./optimizer";
 import type {
   OptimizerFinding,
+  OptimizerAnalysisStats,
   OptimizerPlaylistScan,
   OptimizerScanResult,
   OptimizerUndoPlan,
@@ -108,6 +109,15 @@ export default function PlaylistOptimizer({
   const [analysisPlaylist, setAnalysisPlaylist] = useState<SpotifyPlaylist | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState({ completed: 0, total: 0 });
+  const [analysisStats, setAnalysisStats] = useState<OptimizerAnalysisStats>({
+    cachedTracks: 0,
+    checkpointFailures: 0,
+    batchesCompleted: 0,
+    batchesTotal: 0,
+    requests: 0,
+    searchRequests: 0,
+  });
+  const [searchPacing, setSearchPacing] = useState("180");
   const [filter, setFilter] = useState<OptimizerFilter>("all");
   const [selectedFindingId, setSelectedFindingId] = useState("");
   const [selectedAlternativeIds, setSelectedAlternativeIds] = useState<Record<string, string>>({});
@@ -183,11 +193,22 @@ export default function PlaylistOptimizer({
     setNotice("");
     setError("");
     setAnalysisProgress({ completed: 0, total: 0 });
+    setAnalysisStats({
+      cachedTracks: 0,
+      checkpointFailures: 0,
+      batchesCompleted: 0,
+      batchesTotal: 0,
+      requests: 0,
+      searchRequests: 0,
+    });
 
     try {
+      api.setSearchRequestIntervalMs(Number(searchPacing));
+      api.resetRequestMetrics();
       const items = await api.getPlaylistItems(selectedPlaylist.id);
-      const findings = await analyzePlaylistTracks(api, items, (completed, total) => {
+      const findings = await analyzePlaylistTracks(api, items, (completed, total, stats) => {
         setAnalysisProgress({ completed, total });
+        setAnalysisStats(stats);
       });
       setAnalysisFindings(findings);
       const suggestions = findings.filter((finding) => finding.recommendation).length;
@@ -199,9 +220,15 @@ export default function PlaylistOptimizer({
           " tracce con possibili versioni alternative."
       );
     } catch (requestError) {
+      const resumableLimit =
+        requestError instanceof SpotifyApiRequestError &&
+        (requestError.isQuotaExceeded || requestError.isRateLimited);
       setError(
-        "Analisi non riuscita: " +
-          (requestError instanceof Error ? requestError.message : String(requestError))
+        "Analisi interrotta: " +
+          (requestError instanceof Error ? requestError.message : String(requestError)) +
+          (resumableLimit
+            ? " I brani completati sono salvati nel checkpoint locale: avvia nuovamente l'analisi per riprendere senza ripeterli."
+            : "")
       );
     } finally {
       setAnalysisLoading(false);
@@ -357,6 +384,13 @@ export default function PlaylistOptimizer({
               ? requestError.message
               : String(requestError),
         });
+        setOperationResults([...results]);
+        if (
+          requestError instanceof SpotifyApiRequestError &&
+          (requestError.isQuotaExceeded || requestError.isRateLimited)
+        ) {
+          break;
+        }
       }
       setOperationResults([...results]);
     }
@@ -514,7 +548,18 @@ export default function PlaylistOptimizer({
                   "optimizer-playlist-option" +
                   (selectedPlaylistId === playlist.id ? " selected" : "")
                 }
-                onClick={() => setSelectedPlaylistId(playlist.id)}
+                onClick={() => {
+                  setSelectedPlaylistId(playlist.id);
+                  setAnalysisProgress({ completed: 0, total: 0 });
+                  setAnalysisStats({
+                    cachedTracks: 0,
+                    checkpointFailures: 0,
+                    batchesCompleted: 0,
+                    batchesTotal: 0,
+                    requests: 0,
+                    searchRequests: 0,
+                  });
+                }}
               >
                 <span className="optimizer-cover">
                   {playlist.images?.[0]?.url
@@ -545,12 +590,41 @@ export default function PlaylistOptimizer({
           >
             {analysisLoading
               ? <><LoaderCircle className="spin" size={16} /> Analisi in corso…</>
-              : <><Sparkles size={16} /> Analizza playlist <ArrowRightLeft size={16} /></>}
+              : analysisProgress.completed > 0 && analysisProgress.completed < analysisProgress.total
+                ? <><Sparkles size={16} /> Riprendi analisi <ArrowRightLeft size={16} /></>
+                : <><Sparkles size={16} /> Analizza playlist <ArrowRightLeft size={16} /></>}
           </button>
-          {analysisLoading && analysisProgress.total > 0 && (
-            <span className="optimizer-progress-label">
-              {analysisProgress.completed} / {analysisProgress.total} tracce analizzate
-            </span>
+          <label className="optimizer-pacing">
+            <span>Ritmo ricerche</span>
+            <select
+              value={searchPacing}
+              disabled={analysisLoading}
+              onChange={(event) => setSearchPacing(event.target.value)}
+              aria-label="Ritmo delle richieste di ricerca Spotify"
+            >
+              <option value="300">Prudente · 300 ms</option>
+              <option value="180">Bilanciato · 180 ms</option>
+              <option value="80">Più rapido · 80 ms</option>
+            </select>
+          </label>
+          {analysisProgress.total > 0 && (
+            <div className="optimizer-analysis-metrics" aria-live="polite">
+              <span>
+                {analysisProgress.completed} / {analysisProgress.total} brani unici
+              </span>
+              <span>
+                Blocchi: {analysisStats.batchesCompleted} / {analysisStats.batchesTotal}
+              </span>
+              <span>Checkpoint recuperati: {analysisStats.cachedTracks}</span>
+              <span>
+                Richieste: {analysisStats.requests} · Search: {analysisStats.searchRequests}
+              </span>
+              {analysisStats.checkpointFailures > 0 && (
+                <span className="optimizer-checkpoint-warning">
+                  Checkpoint non salvati: {analysisStats.checkpointFailures}
+                </span>
+              )}
+            </div>
           )}
         </div>
       </section>

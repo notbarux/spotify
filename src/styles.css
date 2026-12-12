@@ -1068,3 +1068,33 @@ input, select, textarea { color-scheme: dark; }
 }
 .optimizer-global-propagation strong { color: #e6f4e9; font-size: 11px; }
 .optimizer-global-propagation small { color: #a9b8ad; font-size: 9px; line-height: 1.55; }
+
+
+/* Large-playlist analysis controls and progress accounting. */
+.optimizer-pacing {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #a0aca4;
+  font-size: 10px;
+}
+.optimizer-pacing select {
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 1px solid #3c493f;
+  border-radius: 8px;
+  background: #151c17;
+  color: #edf4ee;
+  font-size: 10px;
+}
+.optimizer-analysis-metrics {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  color: #98a59c;
+  font: 9px var(--mono);
+  line-height: 1.6;
+}
+.optimizer-checkpoint-warning { color: #e6ca82; }

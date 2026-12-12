@@ -1,4 +1,8 @@
-import { getTrackFromPlaylistItem, SpotifyApi } from "./spotify";
+import {
+  getTrackFromPlaylistItem,
+  SpotifyApi,
+  SpotifyApiRequestError,
+} from "./spotify";
 import type {
   SpotifyPlaylist,
   SpotifyPlaylistItem,
@@ -74,14 +78,21 @@ function mapWithConcurrency<T, R>(
   const results = new Array<R>(values.length);
   let nextIndex = 0;
   let completed = 0;
+  let fatalError: unknown = null;
 
   const runWorker = async (): Promise<void> => {
-    while (true) {
+    while (fatalError === null) {
       const index = nextIndex++;
       if (index >= values.length) return;
-      results[index] = await worker(values[index], index);
-      completed += 1;
-      onProgress?.(completed, values.length);
+      try {
+        results[index] = await worker(values[index], index);
+        completed += 1;
+        onProgress?.(completed, values.length);
+      } catch (error) {
+        // Stop assigning new work as soon as the API signals a global limit.
+        fatalError = error;
+        return;
+      }
     }
   };
 
@@ -90,7 +101,10 @@ function mapWithConcurrency<T, R>(
       { length: Math.min(Math.max(1, concurrency), values.length) },
       () => runWorker()
     )
-  ).then(() => results);
+  ).then(() => {
+    if (fatalError !== null) throw fatalError;
+    return results;
+  });
 }
 
 function normalizeText(value: string | undefined): string {
@@ -233,8 +247,11 @@ function candidateRank(alternative: OptimizerAlternative): number {
   return confidenceRank * 10 + albumRank;
 }
 
-const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v2:";
+const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v3:";
+const LEGACY_OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v2:";
 const OPTIMIZER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const OPTIMIZER_CACHE_DB_NAME = "spotify-tools-optimizer";
+const OPTIMIZER_CACHE_STORE = "findings";
 
 interface CachedOptimizerFinding {
   cachedAt: number;
@@ -244,26 +261,112 @@ interface CachedOptimizerFinding {
   reason: string;
 }
 
-function readCachedFinding(track: SpotifyTrack): CachedOptimizerFinding | null {
-  try {
-    const key = OPTIMIZER_CACHE_PREFIX + track.id;
-    const cached = JSON.parse(localStorage.getItem(key) || "null") as CachedOptimizerFinding | null;
-    if (
-      !cached ||
-      !Number.isFinite(cached.cachedAt) ||
-      Date.now() - cached.cachedAt >= OPTIMIZER_CACHE_TTL_MS
-    ) {
-      if (cached) localStorage.removeItem(key);
-      return null;
+export interface OptimizerAnalysisStats {
+  cachedTracks: number;
+  checkpointFailures: number;
+  batchesCompleted: number;
+  batchesTotal: number;
+  requests: number;
+  searchRequests: number;
+}
+
+let optimizerCacheDbPromise: Promise<IDBDatabase | null> | null = null;
+
+function openOptimizerCacheDb(): Promise<IDBDatabase | null> {
+  if (optimizerCacheDbPromise) return optimizerCacheDbPromise;
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+
+  optimizerCacheDbPromise = new Promise((resolve) => {
+    try {
+      const request = indexedDB.open(OPTIMIZER_CACHE_DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains(OPTIMIZER_CACHE_STORE)) {
+          database.createObjectStore(OPTIMIZER_CACHE_STORE, { keyPath: "trackId" });
+        }
+      };
+      request.onsuccess = () => {
+        request.result.onversionchange = () => request.result.close();
+        resolve(request.result);
+      };
+      request.onerror = () => resolve(null);
+      request.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
     }
-    if (!Array.isArray(cached.alternatives)) return null;
-    return cached;
+  });
+  return optimizerCacheDbPromise;
+}
+
+function isFreshCachedFinding(
+  cached: CachedOptimizerFinding | null | undefined
+): cached is CachedOptimizerFinding {
+  return Boolean(
+    cached &&
+    Number.isFinite(cached.cachedAt) &&
+    Date.now() - cached.cachedAt < OPTIMIZER_CACHE_TTL_MS &&
+    Array.isArray(cached.alternatives)
+  );
+}
+
+async function readCachedFinding(track: SpotifyTrack): Promise<CachedOptimizerFinding | null> {
+  const database = await openOptimizerCacheDb();
+  if (database) {
+    try {
+      const cached = await new Promise<CachedOptimizerFinding | null>((resolve, reject) => {
+        const transaction = database.transaction(OPTIMIZER_CACHE_STORE, "readonly");
+        const request = transaction.objectStore(OPTIMIZER_CACHE_STORE).get(track.id);
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+      });
+      if (isFreshCachedFinding(cached)) return cached;
+    } catch {
+      // Fall back to the browser's legacy localStorage cache below.
+    }
+  }
+
+  try {
+    const keys = [
+      OPTIMIZER_CACHE_PREFIX + track.id,
+      LEGACY_OPTIMIZER_CACHE_PREFIX + track.id,
+    ];
+    for (const key of keys) {
+      const cached = JSON.parse(localStorage.getItem(key) || "null") as CachedOptimizerFinding | null;
+      if (!cached) continue;
+      if (!isFreshCachedFinding(cached)) {
+        localStorage.removeItem(key);
+        continue;
+      }
+
+      // Migrate an existing cache entry into IndexedDB when possible.
+      if (database) {
+        await new Promise<void>((resolve) => {
+          try {
+            const transaction = database.transaction(OPTIMIZER_CACHE_STORE, "readwrite");
+            transaction.objectStore(OPTIMIZER_CACHE_STORE).put({
+              trackId: track.id,
+              ...cached,
+            });
+            transaction.oncomplete = () => resolve();
+            transaction.onerror = () => resolve();
+            transaction.onabort = () => resolve();
+          } catch {
+            resolve();
+          }
+        });
+      }
+      return cached;
+    }
   } catch {
     return null;
   }
+  return null;
 }
 
-function writeCachedFinding(track: SpotifyTrack, finding: OptimizerFinding): void {
+async function writeCachedFinding(
+  track: SpotifyTrack,
+  finding: OptimizerFinding
+): Promise<boolean> {
   try {
     const cached: CachedOptimizerFinding = {
       cachedAt: Date.now(),
@@ -272,12 +375,32 @@ function writeCachedFinding(track: SpotifyTrack, finding: OptimizerFinding): voi
       category: finding.category,
       reason: finding.reason,
     };
+    const database = await openOptimizerCacheDb();
+    if (database) {
+      const saved = await new Promise<boolean>((resolve) => {
+        try {
+          const transaction = database.transaction(OPTIMIZER_CACHE_STORE, "readwrite");
+          transaction.objectStore(OPTIMIZER_CACHE_STORE).put({
+            trackId: track.id,
+            ...cached,
+          });
+          transaction.oncomplete = () => resolve(true);
+          transaction.onerror = () => resolve(false);
+          transaction.onabort = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      });
+      if (saved) return true;
+    }
+
     localStorage.setItem(
       OPTIMIZER_CACHE_PREFIX + track.id,
       JSON.stringify(cached)
     );
+    return true;
   } catch {
-    // A cache write must never block playlist analysis.
+    return false;
   }
 }
 
@@ -292,7 +415,11 @@ function getItemUri(item: SpotifyPlaylistItem | null | undefined): string | null
 export async function analyzePlaylistTracks(
   api: SpotifyApi,
   playlistItems: SpotifyPlaylistItem[],
-  onProgress?: (completed: number, total: number) => void
+  onProgress?: (
+    completed: number,
+    total: number,
+    stats: OptimizerAnalysisStats
+  ) => void
 ): Promise<OptimizerFinding[]> {
   const groupedTracks = new Map<string, { track: SpotifyTrack; positions: number[] }>();
 
@@ -308,122 +435,157 @@ export async function analyzePlaylistTracks(
   });
 
   const uniqueTracks = [...groupedTracks.values()];
+  const total = uniqueTracks.length;
+  const batchSize = 100;
+  const batchesTotal = Math.ceil(total / batchSize);
+  const findings: OptimizerFinding[] = [];
+  let completed = 0;
+  let cachedTracks = 0;
+  let checkpointFailures = 0;
 
-  return mapWithConcurrency(
-    uniqueTracks,
-    3,
-    async ({ track, positions }): Promise<OptimizerFinding> => {
-      try {
-        const cached = readCachedFinding(track);
-        if (cached) {
+  const reportProgress = (processed: number) => {
+    const metrics = api.getRequestMetrics();
+    onProgress?.(processed, total, {
+      cachedTracks,
+      checkpointFailures,
+      batchesCompleted: Math.floor(processed / batchSize),
+      batchesTotal,
+      requests: metrics.totalRequests,
+      searchRequests: metrics.searchRequests,
+    });
+  };
+
+  for (let batchStart = 0; batchStart < total; batchStart += batchSize) {
+    const batch = uniqueTracks.slice(batchStart, batchStart + batchSize);
+    const batchFindings = await mapWithConcurrency(
+      batch,
+      3,
+      async ({ track, positions }): Promise<OptimizerFinding> => {
+        try {
+          const cached = await readCachedFinding(track);
+          if (cached) {
+            cachedTracks += 1;
+            const recommendation =
+              cached.alternatives.find(
+                (alternative) => alternative.track.id === cached.recommendationId
+              ) || null;
+            return {
+              id: track.id,
+              sourceTrack: track,
+              sourcePositions: positions,
+              alternatives: cached.alternatives,
+              recommendation,
+              category: cached.category,
+              confidence: recommendation?.confidence || cached.alternatives[0]?.confidence || null,
+              reason: cached.reason,
+            };
+          }
+
+          const isrc = track.external_ids?.isrc;
+          let catalogTracks = isrc
+            ? await api.searchTracks("isrc:" + isrc)
+            : [];
+
+          const hasAlternativeAlbum = catalogTracks.some(
+            (candidate) =>
+              candidate.id !== track.id &&
+              (candidate.album?.album_type === "album" ||
+                candidate.album?.album_type === "compilation")
+          );
+
+          if (!hasAlternativeAlbum) {
+            const cleanTitle = (track.name || "").replace(/["\\]/g, " ").trim();
+            const leadArtist = (track.artists?.[0]?.name || "").replace(/["\\]/g, " ").trim();
+            if (cleanTitle && leadArtist) {
+              const query =
+                'track:"' + cleanTitle + '" artist:"' + leadArtist + '"';
+              const titleMatches = await api.searchTracks(query);
+              catalogTracks = [...catalogTracks, ...titleMatches];
+            }
+          }
+
+          const alternativesById = new Map<string, OptimizerAlternative>();
+          catalogTracks.forEach((candidate) => {
+            const alternative = compareCandidate(track, candidate);
+            if (!alternative) return;
+            const previous = alternativesById.get(candidate.id);
+            if (!previous || candidateRank(alternative) < candidateRank(previous)) {
+              alternativesById.set(candidate.id, alternative);
+            }
+          });
+
+          const alternatives = [...alternativesById.values()].sort(
+            (left, right) =>
+              candidateRank(left) - candidateRank(right) ||
+              Math.abs((track.duration_ms || 0) - (left.track.duration_ms || 0)) -
+                Math.abs((track.duration_ms || 0) - (right.track.duration_ms || 0))
+          );
+
           const recommendation =
-            cached.alternatives.find(
-              (alternative) => alternative.track.id === cached.recommendationId
-            ) || null;
+            alternatives.find(
+              (alternative) =>
+                alternative.confidence !== "bassa" &&
+                (alternative.track.album?.album_type === "album" ||
+                  alternative.track.album?.album_type === "compilation")
+            ) ||
+            alternatives.find((alternative) => alternative.confidence !== "bassa") ||
+            null;
+
+          const category =
+            recommendation &&
+            track.album?.album_type === "single" &&
+            recommendation.track.album?.album_type === "album"
+              ? "single-in-album"
+              : recommendation?.confidence === "alta"
+                ? "same-recording"
+                : recommendation
+                  ? "possible-version"
+                  : "unresolved";
+
+          const finding: OptimizerFinding = {
+            id: track.id,
+            sourceTrack: track,
+            sourcePositions: positions,
+            alternatives,
+            recommendation,
+            category,
+            confidence: recommendation?.confidence || alternatives[0]?.confidence || null,
+            reason: recommendation?.reason ||
+              (alternatives.length
+                ? "Sono presenti possibili versioni, ma nessuna raggiunge una soglia sufficiente per una raccomandazione."
+                : "Nessuna versione alternativa verificabile è stata trovata nel catalogo Spotify."),
+          };
+          if (!(await writeCachedFinding(track, finding))) checkpointFailures += 1;
+          return finding;
+        } catch (error) {
+          if (
+            error instanceof SpotifyApiRequestError &&
+            (error.isQuotaExceeded || error.isRateLimited)
+          ) {
+            throw error;
+          }
           return {
             id: track.id,
             sourceTrack: track,
             sourcePositions: positions,
-            alternatives: cached.alternatives,
-            recommendation,
-            category: cached.category,
-            confidence: recommendation?.confidence || cached.alternatives[0]?.confidence || null,
-            reason: cached.reason,
+            alternatives: [],
+            recommendation: null,
+            category: "unresolved",
+            confidence: null,
+            reason: "Ricerca catalogo non riuscita: " +
+              (error instanceof Error ? error.message : String(error)),
           };
         }
+      },
+      (batchCompleted) => reportProgress(completed + batchCompleted)
+    );
 
-        const isrc = track.external_ids?.isrc;
-        let catalogTracks = isrc
-          ? await api.searchTracks("isrc:" + isrc)
-          : [];
+    findings.push(...batchFindings);
+    completed += batch.length;
+    reportProgress(completed);
+  }
 
-        const hasAlternativeAlbum = catalogTracks.some(
-          (candidate) =>
-            candidate.id !== track.id &&
-            (candidate.album?.album_type === "album" ||
-              candidate.album?.album_type === "compilation")
-        );
-
-        if (!hasAlternativeAlbum) {
-          const cleanTitle = (track.name || "").replace(/["\\]/g, " ").trim();
-          const leadArtist = (track.artists?.[0]?.name || "").replace(/["\\]/g, " ").trim();
-          if (cleanTitle && leadArtist) {
-            const query =
-              'track:"' + cleanTitle + '" artist:"' + leadArtist + '"';
-            const titleMatches = await api.searchTracks(query);
-            catalogTracks = [...catalogTracks, ...titleMatches];
-          }
-        }
-
-        const alternativesById = new Map<string, OptimizerAlternative>();
-        catalogTracks.forEach((candidate) => {
-          const alternative = compareCandidate(track, candidate);
-          if (!alternative) return;
-          const previous = alternativesById.get(candidate.id);
-          if (!previous || candidateRank(alternative) < candidateRank(previous)) {
-            alternativesById.set(candidate.id, alternative);
-          }
-        });
-
-        const alternatives = [...alternativesById.values()].sort(
-          (left, right) =>
-            candidateRank(left) - candidateRank(right) ||
-            Math.abs((track.duration_ms || 0) - (left.track.duration_ms || 0)) -
-              Math.abs((track.duration_ms || 0) - (right.track.duration_ms || 0))
-        );
-
-        const recommendation =
-          alternatives.find(
-            (alternative) =>
-              alternative.confidence !== "bassa" &&
-              (alternative.track.album?.album_type === "album" ||
-                alternative.track.album?.album_type === "compilation")
-          ) ||
-          alternatives.find((alternative) => alternative.confidence !== "bassa") ||
-          null;
-
-        const category =
-          recommendation &&
-          track.album?.album_type === "single" &&
-          recommendation.track.album?.album_type === "album"
-            ? "single-in-album"
-            : recommendation?.confidence === "alta"
-              ? "same-recording"
-              : recommendation
-                ? "possible-version"
-                : "unresolved";
-
-        const finding: OptimizerFinding = {
-          id: track.id,
-          sourceTrack: track,
-          sourcePositions: positions,
-          alternatives,
-          recommendation,
-          category,
-          confidence: recommendation?.confidence || alternatives[0]?.confidence || null,
-          reason: recommendation?.reason ||
-            (alternatives.length
-              ? "Sono presenti possibili versioni, ma nessuna raggiunge una soglia sufficiente per una raccomandazione."
-              : "Nessuna versione alternativa verificabile è stata trovata nel catalogo Spotify."),
-        };
-        writeCachedFinding(track, finding);
-        return finding;
-      } catch (error) {
-        return {
-          id: track.id,
-          sourceTrack: track,
-          sourcePositions: positions,
-          alternatives: [],
-          recommendation: null,
-          category: "unresolved",
-          confidence: null,
-          reason: "Ricerca catalogo non riuscita: " +
-            (error instanceof Error ? error.message : String(error)),
-        };
-      }
-    },
-    onProgress
-  );
+  return findings;
 }
 
 function classifyPlaylistMatches(
@@ -484,6 +646,12 @@ export async function scanPlaylistOccurrences(
           matches,
         };
       } catch (error) {
+        if (
+          error instanceof SpotifyApiRequestError &&
+          (error.isQuotaExceeded || error.isRateLimited)
+        ) {
+          throw error;
+        }
         errors.push(
           playlist.name +
             ": " +
@@ -634,6 +802,12 @@ export async function replacePlaylistOccurrences(
     );
     snapshotId = removalResponse.snapshot_id;
   } catch (error) {
+    if (
+      error instanceof SpotifyApiRequestError &&
+      (error.isQuotaExceeded || error.isRateLimited)
+    ) {
+      throw error;
+    }
     throw new Error(
       "Operazione parziale: " +
         insertedCopies +
@@ -753,6 +927,12 @@ export async function restorePlaylistReplacement(
     );
     snapshotId = removal.snapshot_id;
   } catch (error) {
+    if (
+      error instanceof SpotifyApiRequestError &&
+      (error.isQuotaExceeded || error.isRateLimited)
+    ) {
+      throw error;
+    }
     throw new Error(
       "Ripristino parziale: " +
         restoredCopies +
