@@ -16,14 +16,12 @@ import {
   Plus,
   Search,
   ShieldCheck,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
 import {
   beginSpotifyLogin,
   completeSpotifyLogin,
-  getSpotifyConfig,
   getTrackFromPlaylistItem,
   getArtistsFromPlaylistItem,
   refreshSpotifyToken,
@@ -978,7 +976,6 @@ export default function App() {
     }
   }
 
-  const config = getSpotifyConfig();
 
   return (
     <div className="app-shell">
@@ -1024,23 +1021,6 @@ export default function App() {
       <main>
         {!session ? (
           <section className="welcome">
-            <div className="eyebrow"><span className="eyebrow-line" /> SPOTIFY WORKSPACE</div>
-            <h1>La tua musica.<br /><span>Le tue regole.</span></h1>
-            <p className="welcome-copy">
-              Uno spazio essenziale per organizzare la tua libreria Spotify.
-              Iniziamo dagli artisti.
-            </p>
-            <div className="feature-preview">
-              <div className="feature-icon"><Sparkles size={21} /></div>
-              <div>
-                <strong>Artists Playlists</strong>
-                <p>
-                  Raccogli in una sola playlist i brani dei tuoi artisti preferiti,
-                  partendo dalle playlist che già possiedi.
-                </p>
-              </div>
-              <span className="feature-index">01</span>
-            </div>
             <button className="spotify-button login-button" onClick={login}>
               <span className="spotify-glyph">●</span>
               Accedi con Spotify
@@ -1050,12 +1030,6 @@ export default function App() {
               <ShieldCheck size={15} />
               Accesso diretto con Spotify. Nessuna password viene memorizzata.
             </div>
-            {!config.clientId && (
-              <p className="setup-hint">
-                Configura <code>VITE_SPOTIFY_CLIENT_ID</code> e la Redirect URI
-                per abilitare l'accesso.
-              </p>
-            )}
             {error && <div className="error-banner"><CircleAlert size={18} />{error}</div>}
           </section>
         ) : (
