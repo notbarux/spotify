@@ -693,7 +693,7 @@ async function executeOptimizerOperation(
       } else if (!arraysEqual(initialState.uris, withoutPending)) {
         markOperationConflict(
           journal,
-          "Il contenuto attuale non coincide né con lo stato precedente né con quello successivo all'ultimo inserimento. Nessuna modifica automatica eseguita."
+          "La playlist è stata modificata al di fuori dell'Optimizer durante un inserimento pendente, oppure il risultato della richiesta non è riconciliabile con gli stati attesi. Nessuna ulteriore modifica automatica è stata eseguita."
         );
       }
       journal.pendingRunPosition = null;
