@@ -13,12 +13,14 @@ import type { SpotifyApi } from "./spotify";
 import {
   analyzePlaylistTracks,
   replacePlaylistOccurrences,
+  restorePlaylistReplacement,
   scanPlaylistOccurrences,
 } from "./optimizer";
 import type {
   OptimizerFinding,
   OptimizerPlaylistScan,
   OptimizerScanResult,
+  OptimizerUndoPlan,
   ReplacementResult,
 } from "./optimizer";
 import type { SpotifyPlaylist, SpotifyTrack } from "./types";
@@ -36,6 +38,8 @@ interface OptimizerHistoryEntry {
   completed: number;
   failed: number;
   occurrences: number;
+  undoPlans?: OptimizerUndoPlan[];
+  restored?: boolean;
 }
 
 type OptimizerFilter =
@@ -118,6 +122,7 @@ export default function PlaylistOptimizer({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [history, setHistory] = useState<OptimizerHistoryEntry[]>(() => readHistory(userId));
+  const [restoringHistoryId, setRestoringHistoryId] = useState<string | null>(null);
 
   const visiblePlaylists = useMemo(() => {
     const query = playlistSearch.trim().toLocaleLowerCase();
@@ -343,6 +348,9 @@ export default function PlaylistOptimizer({
       completed: completed.length,
       failed: failed.length,
       occurrences,
+      undoPlans: completed.flatMap((result) =>
+        result.status === "completed" && result.undoPlan ? [result.undoPlan] : []
+      ),
     };
     const nextHistory = [reportEntry, ...history].slice(0, 10);
     setHistory(nextHistory);
@@ -364,6 +372,67 @@ export default function PlaylistOptimizer({
         " operazioni da controllare."
     );
     setApplyLoading(false);
+  }
+
+  async function restoreHistoryEntry(entry: OptimizerHistoryEntry): Promise<void> {
+    if (!api || restoringHistoryId) return;
+    const plans = entry.undoPlans || [];
+    if (!plans.length || entry.restored) return;
+    if (
+      !window.confirm(
+        "Ripristinare le sostituzioni registrate in " +
+          plans.length +
+          " playlist? Il ripristino viene bloccato se una playlist è cambiata dopo l'operazione."
+      )
+    ) {
+      return;
+    }
+
+    setRestoringHistoryId(entry.createdAt);
+    const remainingPlans: OptimizerUndoPlan[] = [];
+    let restoredCount = 0;
+    const errors: string[] = [];
+
+    for (const plan of plans) {
+      try {
+        await restorePlaylistReplacement(api, plan);
+        restoredCount += 1;
+      } catch (restoreError) {
+        remainingPlans.push(plan);
+        errors.push(
+          plan.playlistName +
+            ": " +
+            (restoreError instanceof Error ? restoreError.message : String(restoreError))
+        );
+      }
+    }
+
+    const updatedHistory = history.map((item) =>
+      item.createdAt === entry.createdAt
+        ? {
+            ...item,
+            undoPlans: remainingPlans,
+            restored: remainingPlans.length === 0,
+          }
+        : item
+    );
+    setHistory(updatedHistory);
+    try {
+      localStorage.setItem(
+        "spotify-tools-optimizer-history:v1:" + userId,
+        JSON.stringify(updatedHistory)
+      );
+    } catch {
+      // The visible state remains available for this session.
+    }
+
+    setNotice(
+      restoredCount +
+        " playlist ripristinate." +
+        (errors.length ? " " + errors.length + " ripristini non eseguiti." : "")
+    );
+    if (errors.length) setError(errors.join(" · "));
+    setRestoringHistoryId(null);
   }
 
   return (
@@ -791,7 +860,26 @@ export default function PlaylistOptimizer({
                 <strong>{entry.sourceTitle} → {entry.replacementTitle}</strong>
                 <small>
                   {entry.completed} playlist verificate · {entry.occurrences} occorrenze · {entry.failed} problemi
+                  {entry.restored ? " · Ripristinata" : ""}
                 </small>
+                {entry.undoPlans?.length ? (
+                  <button
+                    type="button"
+                    className="secondary-button optimizer-restore-button"
+                    disabled={restoringHistoryId !== null}
+                    onClick={() => restoreHistoryEntry(entry)}
+                  >
+                    {restoringHistoryId === entry.createdAt
+                      ? <><LoaderCircle className="spin" size={14} /> Ripristino…</>
+                      : "Ripristina"}
+                  </button>
+                ) : (
+                  <small>
+                    {entry.restored
+                      ? "Ripristino completato."
+                      : "Ripristino automatico non disponibile per questa operazione."}
+                  </small>
+                )}
               </div>
             ))}
           </details>

@@ -44,6 +44,17 @@ export interface OptimizerScanResult {
   errors: string[];
 }
 
+export interface OptimizerUndoPlan {
+  playlistId: string;
+  playlistName: string;
+  snapshotId: string;
+  replacementUri: string;
+  replacementWasPresent: boolean;
+  originalOccurrences: Array<{ position: number; uri: string }>;
+  expectedAfterUris: Array<string | null>;
+  expectedBeforeUris: Array<string | null>;
+}
+
 export interface ReplacementResult {
   status: "completed" | "unverified";
   playlistId: string;
@@ -51,6 +62,7 @@ export interface ReplacementResult {
   replacedOccurrences: number;
   detail: string;
   snapshotId?: string;
+  undoPlan?: OptimizerUndoPlan;
 }
 
 function mapWithConcurrency<T, R>(
@@ -522,11 +534,17 @@ export async function replacePlaylistOccurrences(
     }
   });
 
+  const expectedBeforeUris = originalItems.map(getItemUri);
   const expectedUris = originalItems.map((item, position) =>
     selectedPositionSet.has(position)
       ? replacementTrack.uri
       : getItemUri(item)
   );
+  const replacementWasPresent = expectedBeforeUris.includes(replacementTrack.uri);
+  const originalOccurrences = positions.map((position) => ({
+    position,
+    uri: getItemUri(originalItems[position]) || "",
+  }));
 
   // Insert the replacement from the end towards the start so original indexes
   // stay valid, then remove all selected original URIs in one snapshot-aware call.
@@ -543,11 +561,12 @@ export async function replacePlaylistOccurrences(
       insertedCopies += 1;
     }
 
-    await api.removePlaylistItems(
+    const removalResponse = await api.removePlaylistItems(
       scan.playlist.id,
       [...selectedUris],
       snapshotId
     );
+    snapshotId = removalResponse.snapshot_id;
   } catch (error) {
     throw new Error(
       "Operazione parziale: " +
@@ -564,14 +583,102 @@ export async function replacePlaylistOccurrences(
     expectedUris.length === actualUris.length &&
     expectedUris.every((uri, index) => uri === actualUris[index]);
 
+  const undoPlan: OptimizerUndoPlan | undefined =
+    verified && !replacementWasPresent
+      ? {
+          playlistId: scan.playlist.id,
+          playlistName: scan.playlist.name,
+          snapshotId,
+          replacementUri: replacementTrack.uri,
+          replacementWasPresent,
+          originalOccurrences,
+          expectedAfterUris: expectedUris,
+          expectedBeforeUris,
+        }
+      : undefined;
+
   return {
     status: verified ? "completed" : "unverified",
     playlistId: scan.playlist.id,
     playlistName: scan.playlist.name,
     replacedOccurrences: positions.length,
     snapshotId,
+    undoPlan,
     detail: verified
-      ? "Sostituzione verificata: numero, ordine e URI delle tracce corrispondono all'anteprima."
+      ? "Sostituzione verificata: numero, ordine e URI delle tracce corrispondono all'anteprima." +
+        (undoPlan
+          ? " Ripristino disponibile finché la playlist non cambia."
+          : " Ripristino automatico non disponibile: la versione sostitutiva era già presente nella playlist.")
       : "Le richieste di modifica sono state accettate, ma la verifica finale non corrisponde all'anteprima. Controlla la playlist manualmente.",
   };
+}
+
+export async function restorePlaylistReplacement(
+  api: SpotifyApi,
+  plan: OptimizerUndoPlan
+): Promise<void> {
+  if (plan.replacementWasPresent) {
+    throw new Error("La versione sostitutiva era già presente: il ripristino automatico non è sicuro.");
+  }
+
+  const details = await api.getPlaylistDetails(plan.playlistId);
+  if (details.snapshot_id !== plan.snapshotId) {
+    throw new Error("La playlist è cambiata dopo la sostituzione. Ripristino bloccato per non sovrascrivere modifiche successive.");
+  }
+
+  const currentItems = await api.getPlaylistItems(plan.playlistId);
+  const confirmation = await api.getPlaylistDetails(plan.playlistId);
+  if (confirmation.snapshot_id !== plan.snapshotId) {
+    throw new Error("La playlist è cambiata durante la verifica. Ripristino bloccato.");
+  }
+
+  const currentUris = currentItems.map(getItemUri);
+  const matchesExpected =
+    currentUris.length === plan.expectedAfterUris.length &&
+    plan.expectedAfterUris.every((uri, index) => uri === currentUris[index]);
+  if (!matchesExpected) {
+    throw new Error("Il contenuto attuale non coincide con quello della sostituzione registrata. Ripristino bloccato.");
+  }
+
+  let snapshotId = plan.snapshotId;
+  let restoredCopies = 0;
+  try {
+    for (const occurrence of [...plan.originalOccurrences].sort(
+      (left, right) => right.position - left.position
+    )) {
+      if (!occurrence.uri) {
+        throw new Error("URI originale non disponibile per una delle occorrenze.");
+      }
+      const response = await api.addItemAtPosition(
+        plan.playlistId,
+        occurrence.uri,
+        occurrence.position
+      );
+      snapshotId = response.snapshot_id;
+      restoredCopies += 1;
+    }
+
+    const removal = await api.removePlaylistItems(
+      plan.playlistId,
+      [plan.replacementUri],
+      snapshotId
+    );
+    snapshotId = removal.snapshot_id;
+  } catch (error) {
+    throw new Error(
+      "Ripristino parziale: " +
+        restoredCopies +
+        " tracce originali reinserite, ma la versione sostitutiva potrebbe essere ancora presente. " +
+        (error instanceof Error ? error.message : String(error))
+    );
+  }
+
+  const restoredItems = await api.getPlaylistItems(plan.playlistId);
+  const restoredUris = restoredItems.map(getItemUri);
+  const restoredCorrectly =
+    restoredUris.length === plan.expectedBeforeUris.length &&
+    plan.expectedBeforeUris.every((uri, index) => uri === restoredUris[index]);
+  if (!restoredCorrectly) {
+    throw new Error("Ripristino eseguito ma non verificato: controlla manualmente la playlist.");
+  }
 }
