@@ -648,15 +648,15 @@ export default function PlaylistOptimizer({
                                 {getDisplayedAlternative(finding)!.track.name}
                               </SpotifyTrackLink>
                             </strong>
-                            <span>{albumTypeLabel(finding.recommendation.track.album?.album_type)} · {getDisplayedAlternative(finding)!.track.album?.name || "Album sconosciuto"}</span>
+                            <span>{albumTypeLabel(getDisplayedAlternative(finding)!.track.album?.album_type)} · {getDisplayedAlternative(finding)!.track.album?.name || "Album sconosciuto"}</span>
                             <span>{getDisplayedAlternative(finding)!.track.album?.release_date || "Data non disponibile"}</span>
                           </div>
                         </div>
                         <div className="optimizer-version-metadata">
                           <span>Spotify ID: {getDisplayedAlternative(finding)!.track.id}</span>
                           <span>ISRC: {getDisplayedAlternative(finding)!.track.external_ids?.isrc || "Non disponibile"}</span>
-                          <span>Durata: {durationLabel(finding.recommendation.track.duration_ms)} · Explicit: {getDisplayedAlternative(finding)!.track.explicit ? "Sì" : "No"}</span>
-                          <span>Artisti: {(finding.recommendation.track.artists || []).map((artist) => artist.name).join(", ")}</span>
+                          <span>Durata: {durationLabel(getDisplayedAlternative(finding)!.track.duration_ms)} · Explicit: {getDisplayedAlternative(finding)!.track.explicit ? "Sì" : "No"}</span>
+                          <span>Artisti: {(getDisplayedAlternative(finding)!.track.artists || []).map((artist) => artist.name).join(", ")}</span>
                         </div>
                       </div>
                     </div>

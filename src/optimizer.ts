@@ -180,7 +180,7 @@ function candidateRank(alternative: OptimizerAlternative): number {
   return confidenceRank * 10 + albumRank;
 }
 
-const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v1:";
+const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v2:";
 const OPTIMIZER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface CachedOptimizerFinding {
