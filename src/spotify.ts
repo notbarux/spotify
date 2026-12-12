@@ -262,7 +262,7 @@ export class SpotifyApi {
           ? retryAfter
           : Math.pow(2, attempt);
       await new Promise((resolve) =>
-        window.setTimeout(resolve, Math.min(delaySeconds, 60) * 1000)
+        window.setTimeout(resolve, Math.min(delaySeconds, 3600) * 1000)
       );
     }
 

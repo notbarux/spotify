@@ -142,10 +142,26 @@ function compareCandidate(
   );
 
   if (sourceIsrc && candidateIsrc && sourceIsrc === candidateIsrc) {
+    if (
+      isNamedVersionVariant ||
+      (
+        typeof source.explicit === "boolean" &&
+        typeof candidate.explicit === "boolean" &&
+        source.explicit !== candidate.explicit
+      )
+    ) {
+      return {
+        track: candidate,
+        confidence: "bassa",
+        reason:
+          "L'ISRC coincide, ma il titolo o i metadati indicano una versione live/remix/acoustic/remastered oppure una differenza explicit/clean. Verifica manualmente prima di sostituire.",
+      };
+    }
+
     return {
       track: candidate,
       confidence: "alta",
-      reason: "ISRC identico: corrispondenza della registrazione.",
+      reason: "ISRC identico e nessuna differenza di versione evidente: corrispondenza della registrazione.",
     };
   }
 
