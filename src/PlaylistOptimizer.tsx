@@ -19,6 +19,7 @@ import {
   scanPlaylistOccurrences,
 } from "./optimizer";
 import { OptimizerPartialOperationError } from "./optimizer";
+import { formatDate, formatDateTime } from "./date";
 import type {
   OptimizerFinding,
   OptimizerAnalysisStats,
@@ -901,9 +902,13 @@ export default function PlaylistOptimizer({
                           </span>
                           <div>
                             <small>VERSIONE ATTUALE</small>
-                            <strong>{albumTypeLabel(finding.sourceTrack.album?.album_type)}</strong>
-                            <span>{finding.sourceTrack.album?.name || "Album sconosciuto"}</span>
-                            <span>{finding.sourceTrack.album?.release_date || "Data non disponibile"}</span>
+                            <strong>
+                              <SpotifyTrackLink track={finding.sourceTrack}>
+                                {finding.sourceTrack.name}
+                              </SpotifyTrackLink>
+                            </strong>
+                            <span>{albumTypeLabel(finding.sourceTrack.album?.album_type)} · {finding.sourceTrack.album?.name || "Album sconosciuto"}</span>
+                            <span>{formatDate(finding.sourceTrack.album?.release_date)}</span>
                           </div>
                         </div>
                         <div className="optimizer-version-metadata">
@@ -934,7 +939,7 @@ export default function PlaylistOptimizer({
                               </SpotifyTrackLink>
                             </strong>
                             <span>{albumTypeLabel(getDisplayedAlternative(finding)!.track.album?.album_type)} · {getDisplayedAlternative(finding)!.track.album?.name || "Album sconosciuto"}</span>
-                            <span>{getDisplayedAlternative(finding)!.track.album?.release_date || "Data non disponibile"}</span>
+                            <span>{formatDate(getDisplayedAlternative(finding)!.track.album?.release_date)}</span>
                           </div>
                         </div>
                         <div className="optimizer-version-metadata">
@@ -1223,7 +1228,7 @@ export default function PlaylistOptimizer({
               .filter((operation) => operation.status !== "completed")
               .map((operation) => (
                 <div className="optimizer-history-row" key={operation.id}>
-                  <span>{new Date(operation.updatedAt).toLocaleString("it-IT")}</span>
+                  <span>{formatDateTime(operation.updatedAt)}</span>
                   <strong>
                     {operation.kind === "restore" ? "Ripristino · " : "Sostituzione · "}
                     {operation.playlistName}
@@ -1260,7 +1265,7 @@ export default function PlaylistOptimizer({
             <summary>Cronologia locale delle operazioni ({history.length})</summary>
             {history.map((entry) => (
               <div className="optimizer-history-row" key={entry.createdAt}>
-                <span>{new Date(entry.createdAt).toLocaleString("it-IT")}</span>
+                <span>{formatDateTime(entry.createdAt)}</span>
                 <strong>{entry.sourceTitle} → {entry.replacementTitle}</strong>
                 <small>
                   {entry.completed} playlist verificate · {entry.occurrences} occorrenze · {entry.failed} problemi

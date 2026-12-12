@@ -1,5 +1,6 @@
 import packageJson from "../package.json";
 import PlaylistOptimizer from "./PlaylistOptimizer";
+import { formatDate } from "./date";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import {
   ArrowDown,
@@ -466,7 +467,7 @@ export default function App() {
           (track.artists || []).map((artist) => artist.name).join(", "),
           track.album?.name || "",
           formatTrackDuration(track.duration_ms),
-          track.album?.release_date || "",
+          formatDate(track.album?.release_date, ""),
         ]);
       });
 

@@ -1,5 +1,6 @@
 import { afterEach, test } from "node:test";
 import { strict as assert } from "node:assert";
+import { formatDate, formatDateTime } from "../src/date";
 import { SpotifyApi, SpotifyApiRequestError } from "../src/spotify";
 import {
   analyzePlaylistTracks,
@@ -613,4 +614,23 @@ test("album-track analysis leaves the source unchanged when only a compilation i
   assert.equal(finding.recommendation, null);
   assert.equal(finding.category, "unresolved");
   assert.equal(finding.alternatives.length, 0);
+});
+
+
+test("Spotify dates use DD-MM-YYYY and show unknown precision without inventing dates", () => {
+  assert.equal(formatDate("2024-05-03"), "03-05-2024");
+  assert.equal(formatDate("2024-05"), "??-05-2024");
+  assert.equal(formatDate("2024"), "??-??-2024");
+  assert.equal(formatDate(undefined), "Data non disponibile");
+  assert.equal(formatDate(undefined, ""), "");
+});
+
+test("operation timestamps use DD-MM-YYYY HH:mm", () => {
+  const value = "2024-05-03T14:05:00.000Z";
+  const date = new Date(value);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  assert.equal(
+    formatDateTime(value),
+    `${pad(date.getDate())}-${pad(date.getMonth()+1)}-${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  );
 });
