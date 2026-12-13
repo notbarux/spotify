@@ -1381,3 +1381,62 @@ input, select, textarea { color-scheme: dark; }
   .account-chip > span:not(.avatar-fallback) { max-width: 92px; }
   .logout-button { margin-left: 0; }
 }
+
+
+/* Center labels and supporting text within their navigation cards. */
+.feature-navigation-item {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 82px;
+  text-align: center;
+}
+.feature-navigation-number,
+.feature-navigation-copy {
+  text-align: center;
+}
+.feature-navigation-copy {
+  align-items: center;
+  gap: 4px;
+}
+.feature-navigation-copy strong,
+.feature-navigation-copy small {
+  text-align: center;
+}
+.topbar-meta {
+  align-items: center;
+}
+.app-version {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  line-height: 1;
+}
+.api-reference {
+  justify-content: center;
+  min-height: 28px;
+  line-height: 1;
+}
+.account-chip {
+  align-items: center;
+}
+.account-chip > span:not(.avatar-fallback) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  line-height: 1.2;
+}
+.logout-button {
+  align-self: center;
+  line-height: 1;
+}
+@media (max-width: 760px) {
+  .feature-navigation-item { min-height: 76px; }
+}
+@media (max-width: 480px) {
+  .feature-navigation-item {
+    min-height: 68px;
+    gap: 4px;
+  }
+}
