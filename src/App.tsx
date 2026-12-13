@@ -1011,8 +1011,9 @@ export default function App() {
                 <span className="avatar-fallback">{user.display_name?.[0] || "S"}</span>
               )}
               <span>{user.display_name || user.id}</span>
-              <button className="icon-button" title="Disconnetti" onClick={logout}>
+              <button className="logout-button" title="Disconnetti" onClick={logout}>
                 <LogOut size={15} />
+                <span>Logout</span>
               </button>
             </div>
           )}
