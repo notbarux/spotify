@@ -1693,3 +1693,10 @@ input, select, textarea, progress {
     margin: 32px 0 0;
   }
 }
+
+
+/* Remove the divider beside the Spotify account identity in the navbar. */
+.account-chip {
+  border-left: 0;
+  padding-left: 0;
+}
