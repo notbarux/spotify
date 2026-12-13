@@ -1752,3 +1752,38 @@ input, select, textarea, progress {
 @media (max-width: 1050px) {
   .feature-navigation-navbar { display: none; }
 }
+
+
+/* Shared feature introduction and consistent spacing below the navbar. */
+.feature-description {
+  display: flex;
+  align-items: center;
+  min-height: 66px;
+  margin: 28px 0 30px;
+  padding: 15px 19px;
+  border: 1px solid #244443;
+  border-left: 3px solid #007a7a;
+  border-radius: 12px;
+  background: linear-gradient(105deg, #102727 0%, #102222 100%);
+}
+.feature-description p {
+  margin: 0;
+  color: #b7c7bf;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.optimizer-page {
+  gap: 18px;
+  padding-bottom: 36px;
+}
+.optimizer-page .page-heading {
+  display: none;
+}
+@media (max-width: 760px) {
+  .feature-description {
+    min-height: 58px;
+    margin: 22px 0 25px;
+    padding: 12px 14px;
+  }
+  .feature-description p { font-size: 11px; }
+}
