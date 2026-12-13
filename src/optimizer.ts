@@ -250,19 +250,23 @@ function albumTypeRank(albumType: string | undefined): number {
 }
 
 function isEligibleEdition(source: SpotifyTrack, candidate: SpotifyTrack): boolean {
-  const sourceType = source.album?.album_type;
-  const candidateType = candidate.album?.album_type;
+  const sourceRank = albumTypeRank(source.album?.album_type);
+  const candidateRank = albumTypeRank(candidate.album?.album_type);
 
-  // Keep the edition type unchanged: Album -> Album, Single -> Single, etc.
-  // The global priority orders editions; it must not turn a different edition
-  // type into a recommendation for the source track.
-  if (!sourceType || sourceType !== candidateType) return false;
+  // The source can only move right in the hierarchy:
+  // Compilation -> Single -> EP -> Album.
+  if (sourceRank === 4 || candidateRank === 4 || candidateRank < sourceRank) {
+    return false;
+  }
 
-  // Same-type editions are useful only when their release date is strictly newer.
-  const sourceDate = source.album?.release_date;
-  const candidateDate = candidate.album?.release_date;
-  if (!sourceDate || !candidateDate || candidateDate <= sourceDate) return false;
+  // At the same level, recommend only a strictly newer release.
+  if (candidateRank === sourceRank) {
+    const sourceDate = source.album?.release_date;
+    const candidateDate = candidate.album?.release_date;
+    if (!sourceDate || !candidateDate || candidateDate <= sourceDate) return false;
+  }
 
+  // Any later level in the hierarchy is eligible, regardless of release date.
   return true;
 }
 
@@ -274,7 +278,7 @@ function candidateRank(alternative: OptimizerAlternative): number {
 }
 
 const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v4:";
-const OPTIMIZER_RECOMMENDATION_POLICY_VERSION = 5;
+const OPTIMIZER_RECOMMENDATION_POLICY_VERSION = 6;
 const OPTIMIZER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const OPTIMIZER_CACHE_DB_NAME = "spotify-tools-optimizer";
 const OPTIMIZER_CACHE_DB_VERSION = 2;
