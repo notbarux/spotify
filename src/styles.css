@@ -1650,3 +1650,46 @@ input, select, textarea, progress {
     max-height: 320px;
   }
 }
+
+
+/* Keep feature tabs in the desktop navbar; retain the stacked picker on narrow screens. */
+.feature-navigation-navbar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: 1 1 auto;
+  width: min(660px, 100%);
+  min-width: 0;
+  gap: 5px;
+  margin: 0 18px;
+  padding: 4px;
+  border-radius: 12px;
+  box-shadow: none;
+}
+.feature-navigation-navbar .feature-navigation-item {
+  min-height: 48px;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.feature-navigation-navbar .feature-navigation-copy {
+  gap: 3px;
+}
+.feature-navigation-navbar .feature-navigation-copy strong {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.feature-navigation-navbar .feature-navigation-copy small {
+  font-size: 8px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.feature-navigation-mobile { display: none; }
+
+@media (max-width: 1050px) {
+  .feature-navigation-navbar { display: none; }
+  .feature-navigation-mobile {
+    display: grid;
+    grid-template-columns: 1fr;
+    margin: 32px 0 0;
+  }
+}
