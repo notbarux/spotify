@@ -775,14 +775,6 @@ export default function PlaylistOptimizer({
 
   return (
     <div className="optimizer-page">
-      <section className="page-heading">
-        <div>
-          <div className="eyebrow"><span className="eyebrow-line" /> CATALOGO SPOTIFY</div>
-          <h1>Playlist <span>Optimizer</span></h1>
-          <p>Individua versioni alternative della stessa registrazione e prepara sostituzioni verificabili anche sulle altre playlist.</p>
-        </div>
-      </section>
-
       {notice && (
         <div className="notice toast-notice" role="status" aria-live="polite">
           <CheckCircle2 size={18} />
