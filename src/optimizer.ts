@@ -242,20 +242,39 @@ function compareCandidate(
   return null;
 }
 
-function candidateRank(alternative: OptimizerAlternative): number {
-  const albumType = alternative.track.album?.album_type;
-  const albumRank =
-    albumType === "compilation" ? 0 :
+function albumTypeRank(albumType: string | undefined): number {
+  return albumType === "compilation" ? 0 :
     albumType === "single" ? 1 :
     albumType === "ep" ? 2 :
     albumType === "album" ? 3 : 4;
+}
+
+function isEligibleEdition(source: SpotifyTrack, candidate: SpotifyTrack): boolean {
+  const sourceRank = albumTypeRank(source.album?.album_type);
+  const candidateRank = albumTypeRank(candidate.album?.album_type);
+
+  // Do not move a track to a lower-priority edition type.
+  if (sourceRank === 4 || candidateRank > sourceRank) return false;
+
+  // A same-type edition is useful only when its release date is strictly newer.
+  if (candidateRank === sourceRank) {
+    const sourceDate = source.album?.release_date;
+    const candidateDate = candidate.album?.release_date;
+    if (!sourceDate || !candidateDate || candidateDate <= sourceDate) return false;
+  }
+
+  return true;
+}
+
+function candidateRank(alternative: OptimizerAlternative): number {
+  const albumRank = albumTypeRank(alternative.track.album?.album_type);
   const confidenceRank =
     alternative.confidence === "alta" ? 0 : alternative.confidence === "media" ? 1 : 2;
-  return confidenceRank * 10 + albumRank;
+  return albumRank * 10 + confidenceRank;
 }
 
 const OPTIMIZER_CACHE_PREFIX = "spotify-tools-optimizer-cache:v4:";
-const OPTIMIZER_RECOMMENDATION_POLICY_VERSION = 3;
+const OPTIMIZER_RECOMMENDATION_POLICY_VERSION = 4;
 const OPTIMIZER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const OPTIMIZER_CACHE_DB_NAME = "spotify-tools-optimizer";
 const OPTIMIZER_CACHE_DB_VERSION = 2;
@@ -992,6 +1011,7 @@ export async function analyzePlaylistTracks(
           if (searchTruncated) truncatedSearches += 1;
           const alternativesById = new Map<string, OptimizerAlternative>();
           catalogTracks.forEach((candidate) => {
+            if (!isEligibleEdition(track, candidate)) return;
             const alternative = compareCandidate(track, candidate);
             if (!alternative) return;
             const previous = alternativesById.get(candidate.id);
