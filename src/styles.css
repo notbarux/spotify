@@ -1298,3 +1298,51 @@ input, select, textarea { color-scheme: dark; }
 .assignment-warning { color: #f0cf78; }
 .optimizer-confidence-low { color: #ff9a91; background: #321d1d; }
 .optimizer-report-row.failure strong, .optimizer-scan-errors p { color: #ff9a91; }
+
+
+/* Brand-color corrections for the Artists workflow and navbar. */
+.step.active { color: #42c6bd; background: #123b3b; }
+.step.active .step-count-pill {
+  border-color: #007a7a;
+  background: #0d2928;
+  color: #42c6bd;
+}
+.step.done, .step.done .step-count-pill { color: #42c6bd; }
+.step.done .step-count-pill { border-color: #176b68; background: #102727; }
+.assignment-index {
+  background: #123b3b;
+  color: #42c6bd;
+}
+.assignment-row:hover { border-color: #238f8a; }
+.summary-block > span, .field-label { color: #42c6bd; }
+.summary-block small { color: #aab6ad; }
+.account-chip {
+  border-color: transparent;
+  background: transparent;
+}
+.logout-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 104px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #285d5a;
+  border-radius: 999px;
+  background: transparent;
+  color: #c1ccc4;
+  font: 700 11px "Manrope", sans-serif;
+  cursor: pointer;
+  transition: border-color .16s, background .16s, color .16s;
+}
+.logout-button:hover {
+  border-color: #42c6bd;
+  background: #123b3b;
+  color: #42c6bd;
+}
+.logout-button svg { flex: none; }
+@media (max-width: 520px) {
+  .account-chip { gap: 7px; margin-left: 6px; padding: 0; }
+  .logout-button { min-width: 92px; padding: 0 11px; }
+}
