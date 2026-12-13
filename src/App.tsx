@@ -1399,7 +1399,7 @@ export default function App() {
                         {assignmentPreview && (
                           <div className="assignment-preview">
                             <div>
-                              <strong>{assignmentPreview.tracks.length} brani nuovi</strong>
+                              <strong className={assignmentPreview.tracks.length > 0 ? "new-tracks-count" : ""}>{assignmentPreview.tracks.length} brani nuovi</strong>
                               <span>
                                 {assignmentPreview.alreadyInTarget} già presenti
                                 {assignmentPreview.coveredByAnotherAssignment > 0
