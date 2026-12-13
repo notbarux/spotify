@@ -992,16 +992,10 @@ export default function App() {
           <span className="brand-wordmark"><span>spotify</span><span className="brand-muted">tools</span></span>
         </a>
         {session && (
-          <nav className="feature-navigation feature-navigation-navbar" aria-label="Funzionalità">
-            <button type="button" className={`feature-navigation-item ${activeFeature === "artists" ? "active" : ""}`} aria-pressed={activeFeature === "artists"} onClick={() => setActiveFeature("artists")}>
-              <span className="feature-navigation-copy"><strong>Artists Playlists</strong><small>Organizza i brani per artista</small></span>
-            </button>
-            <button type="button" className={`feature-navigation-item ${activeFeature === "export" ? "active" : ""}`} aria-pressed={activeFeature === "export"} onClick={() => setActiveFeature("export")}>
-              <span className="feature-navigation-copy"><strong>Playlist Export</strong><small>Esporta le playlist in CSV</small></span>
-            </button>
-            <button type="button" className={`feature-navigation-item ${activeFeature === "optimizer" ? "active" : ""}`} aria-pressed={activeFeature === "optimizer"} onClick={() => setActiveFeature("optimizer")}>
-              <span className="feature-navigation-copy"><strong>Playlist Optimizer</strong><small>Analizza e sostituisci versioni</small></span>
-            </button>
+          <nav className="feature-navigation-navbar" aria-label="Funzionalità">
+            <button type="button" className={activeFeature === "artists" ? "active" : ""} aria-pressed={activeFeature === "artists"} onClick={() => setActiveFeature("artists")}>Artists Playlists</button>
+            <button type="button" className={activeFeature === "export" ? "active" : ""} aria-pressed={activeFeature === "export"} onClick={() => setActiveFeature("export")}>Playlist Export</button>
+            <button type="button" className={activeFeature === "optimizer" ? "active" : ""} aria-pressed={activeFeature === "optimizer"} onClick={() => setActiveFeature("optimizer")}>Playlist Optimizer</button>
           </nav>
         )}
         <div className="topbar-right">
