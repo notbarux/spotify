@@ -991,6 +991,19 @@ export default function App() {
         >
           <span className="brand-wordmark"><span>spotify</span><span className="brand-muted">tools</span></span>
         </a>
+        {session && (
+          <nav className="feature-navigation feature-navigation-navbar" aria-label="Funzionalità">
+            <button type="button" className={`feature-navigation-item ${activeFeature === "artists" ? "active" : ""}`} aria-pressed={activeFeature === "artists"} onClick={() => setActiveFeature("artists")}>
+              <span className="feature-navigation-copy"><strong>Artists Playlists</strong><small>Organizza i brani per artista</small></span>
+            </button>
+            <button type="button" className={`feature-navigation-item ${activeFeature === "export" ? "active" : ""}`} aria-pressed={activeFeature === "export"} onClick={() => setActiveFeature("export")}>
+              <span className="feature-navigation-copy"><strong>Playlist Export</strong><small>Esporta le playlist in CSV</small></span>
+            </button>
+            <button type="button" className={`feature-navigation-item ${activeFeature === "optimizer" ? "active" : ""}`} aria-pressed={activeFeature === "optimizer"} onClick={() => setActiveFeature("optimizer")}>
+              <span className="feature-navigation-copy"><strong>Playlist Optimizer</strong><small>Analizza e sostituisci versioni</small></span>
+            </button>
+          </nav>
+        )}
         <div className="topbar-right">
           <div className="topbar-meta">
             <span className="app-version">v{packageJson.version}</span>
@@ -1036,7 +1049,7 @@ export default function App() {
           </section>
         ) : (
           <>
-            <nav className="feature-navigation" aria-label="Funzionalità">
+            <nav className="feature-navigation feature-navigation-mobile" aria-label="Funzionalità">
               <button
                 type="button"
                 className={`feature-navigation-item ${activeFeature === "artists" ? "active" : ""}`}
