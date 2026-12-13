@@ -1600,3 +1600,53 @@ input, select, textarea, progress {
 .assignment-row-invalid { background: #321d1d; }
 .optimizer-confidence-low { color: #ff9a91; background: #321d1d; }
 .optimizer-report-row.failure strong, .optimizer-scan-errors p { color: #ff9a91; }
+
+
+/* Keep playlist pickers visually consistent across all three features. */
+.playlist-grid,
+.optimizer-playlist-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  max-height: 390px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.playlist-card,
+.optimizer-playlist-option {
+  min-height: 72px;
+  gap: 13px;
+  padding: 10px;
+  border: 1px solid #244443;
+  border-radius: 12px;
+  background: #102727;
+}
+.playlist-card .cover,
+.optimizer-cover {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+}
+.playlist-meta strong,
+.optimizer-playlist-copy strong {
+  font-size: 11px;
+  font-weight: 800;
+}
+.playlist-meta span,
+.optimizer-playlist-copy small {
+  color: #98a59c;
+  font-size: 9px;
+}
+@media (max-width: 900px) {
+  .playlist-grid,
+  .optimizer-playlist-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .playlist-grid,
+  .optimizer-playlist-grid {
+    grid-template-columns: 1fr;
+    max-height: 320px;
+  }
+}
