@@ -247,7 +247,10 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [importingConfig, setImportingConfig] = useState(false);
   const [exportingPlaylistId, setExportingPlaylistId] = useState<string | null>(null);
-  const [activeFeature, setActiveFeature] = useState<"artists" | "export" | "optimizer">("artists");
+  const [duplicatePlaylistId, setDuplicatePlaylistId] = useState("");
+  const [duplicateResults, setDuplicateResults] = useState<Array<{ type: "isrc" | "metadata"; key: string; tracks: SpotifyTrack[] }>>([]);
+  const [scanningDuplicates, setScanningDuplicates] = useState(false);
+  const [activeFeature, setActiveFeature] = useState<"artists" | "export" | "duplicates" | "optimizer">("artists");
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -261,7 +264,9 @@ export default function App() {
         ? "Spotify Tools — Artists Playlists"
         : activeFeature === "export"
           ? "Spotify Tools — Playlist Export"
-          : "Spotify Tools — Playlist Optimizer";
+          : activeFeature === "duplicates"
+            ? "Spotify Tools — Duplicate Finder"
+            : "Spotify Tools — Playlist Optimizer";
   }, [activeFeature]);
 
   const api = useMemo(() => {
@@ -953,6 +958,53 @@ export default function App() {
     }
   }
 
+
+  async function findPlaylistDuplicates(playlist: SpotifyPlaylist): Promise<void> {
+    if (!api || scanningDuplicates) return;
+    setDuplicatePlaylistId(playlist.id);
+    setDuplicateResults([]);
+    setScanningDuplicates(true);
+    setError("");
+    setNotice("");
+    try {
+      const items = await api.getPlaylistItems(playlist.id);
+      const tracks = items.map(getTrackFromPlaylistItem).filter((track): track is SpotifyTrack => Boolean(track));
+      const byIsrc = new Map<string, SpotifyTrack[]>();
+      const byMetadata = new Map<string, SpotifyTrack[]>();
+      const normalize = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase("it").replace(/\\s+/g, " ");
+      tracks.forEach((track) => {
+        const isrc = track.external_ids?.isrc?.trim().toUpperCase();
+        if (isrc) byIsrc.set(isrc, [...(byIsrc.get(isrc) || []), track]);
+        const title = normalize(track.name || "");
+        const artist = (track.artists || []).map((item) => normalize(item.name || "")).filter(Boolean).sort().join("|");
+        if (title && artist) {
+          const key = title + "::" + artist;
+          byMetadata.set(key, [...(byMetadata.get(key) || []), track]);
+        }
+      });
+      const groups: Array<{ type: "isrc" | "metadata"; key: string; tracks: SpotifyTrack[] }> = [];
+      const addGroups = (source: Map<string, SpotifyTrack[]>, type: "isrc" | "metadata") => {
+        source.forEach((matches, key) => {
+          const distinct = [...new Map(matches.map((track) => [track.id, track])).values()];
+          if (distinct.length > 1) groups.push({ type, key, tracks: distinct });
+        });
+      };
+      addGroups(byIsrc, "isrc");
+      addGroups(byMetadata, "metadata");
+      groups.sort((a, b) => a.type.localeCompare(b.type) || a.key.localeCompare(b.key));
+      setDuplicateResults(groups);
+      setNotice(
+        groups.length
+          ? "Analisi completata: " + groups.length + " gruppi di possibili duplicati trovati."
+          : "Analisi completata: nessun duplicato trovato."
+      );
+    } catch (scanError) {
+      setError("Analisi duplicati non riuscita: " + scanError.message);
+    } finally {
+      setScanningDuplicates(false);
+    }
+  }
+
   function logout() {
     sessionStorage.removeItem(SESSION_KEY);
     setSession(null);
@@ -995,6 +1047,7 @@ export default function App() {
           <nav className="feature-navigation-navbar" aria-label="Funzionalità">
             <button type="button" className={activeFeature === "artists" ? "active" : ""} aria-pressed={activeFeature === "artists"} onClick={() => setActiveFeature("artists")}>Artists Playlists</button>
             <button type="button" className={activeFeature === "export" ? "active" : ""} aria-pressed={activeFeature === "export"} onClick={() => setActiveFeature("export")}>Playlist Export</button>
+            <button type="button" className={activeFeature === "duplicates" ? "active" : ""} aria-pressed={activeFeature === "duplicates"} onClick={() => setActiveFeature("duplicates")}>Duplicate Finder</button>
             <button type="button" className={activeFeature === "optimizer" ? "active" : ""} aria-pressed={activeFeature === "optimizer"} onClick={() => setActiveFeature("optimizer")}>Playlist Optimizer</button>
           </nav>
         )}
@@ -1068,6 +1121,17 @@ export default function App() {
               </button>
               <button
                 type="button"
+                className={`feature-navigation-item ${activeFeature === "duplicates" ? "active" : ""}`}
+                aria-pressed={activeFeature === "duplicates"}
+                onClick={() => setActiveFeature("duplicates")}
+              >
+                <span className="feature-navigation-copy">
+                  <strong>Duplicate Finder</strong>
+                  <small>Trova brani duplicati</small>
+                </span>
+              </button>
+              <button
+                type="button"
                 className={`feature-navigation-item ${activeFeature === "optimizer" ? "active" : ""}`}
                 aria-pressed={activeFeature === "optimizer"}
                 onClick={() => setActiveFeature("optimizer")}
@@ -1085,7 +1149,9 @@ export default function App() {
                   ? "Organizza i brani per artista: seleziona le playlist sorgente, scegli gli artisti e crea raccolte dedicate."
                   : activeFeature === "export"
                     ? "Esporta le tue playlist in CSV con i principali metadati dei brani, pronti da consultare o elaborare."
-                    : "Analizza le playlist, individua versioni alternative dei brani e prepara sostituzioni controllate."}
+                    : activeFeature === "duplicates"
+                      ? "Seleziona una playlist per individuare brani con lo stesso ISRC oppure con titolo e artisti uguali ma Spotify ID differenti."
+                      : "Analizza le playlist, individua versioni alternative dei brani e prepara sostituzioni controllate."}
               </p>
             </section>
 
@@ -1523,6 +1589,93 @@ export default function App() {
                     </div>
                   )}
                 </section>
+              </>
+
+            ) : activeFeature === "duplicates" ? (
+              <>
+                {notice && (
+                  <div className="notice toast-notice" role="status" aria-live="polite">
+                    <CheckCircle2 size={18} /><span>{notice}</span>
+                    <button onClick={() => setNotice("")} aria-label="Chiudi notifica"><X size={16} /></button>
+                  </div>
+                )}
+                {error && (
+                  <div className="error-banner">
+                    <CircleAlert size={18} /><span>{error}</span>
+                    <button onClick={() => setError("")}><X size={16} /></button>
+                  </div>
+                )}
+                <section className="workflow-panel">
+                  <div className="panel-heading panel-heading-split">
+                    <div className="panel-heading-copy">
+                      <h2>Duplicate Finder</h2>
+                      <p>Analizza una playlist e confronta ISRC, titolo, artisti e Spotify ID. I brani vengono solo letti: nessuna modifica alla playlist.</p>
+                    </div>
+                    <span className="list-count">{ownedPlaylists.length} playlist disponibili</span>
+                  </div>
+                  {loadingAccount ? (
+                    <div className="loading-state"><LoaderCircle className="spin" /> Caricamento libreria…</div>
+                  ) : ownedPlaylists.length === 0 ? (
+                    <div className="empty-state">Non sono state trovate playlist di tua proprietà.</div>
+                  ) : (
+                    <div className="duplicate-playlist-grid">
+                      {sortedOwnedPlaylists.map((playlist) => (
+                        <button
+                          type="button"
+                          key={playlist.id}
+                          className={`playlist-card ${duplicatePlaylistId === playlist.id ? "selected" : ""}`}
+                          disabled={scanningDuplicates}
+                          onClick={() => findPlaylistDuplicates(playlist)}
+                        >
+                          <Cover images={playlist.images} label={playlist.name} />
+                          <div className="playlist-meta">
+                            <strong>{playlist.name}</strong>
+                            <span>{playlist.items?.total ?? playlist.tracks?.total ?? "—"} brani</span>
+                          </div>
+                          <span className="duplicate-scan-action">
+                            {scanningDuplicates && duplicatePlaylistId === playlist.id
+                              ? <LoaderCircle className="spin" size={16} />
+                              : "Analizza"}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+                {duplicateResults.length > 0 && (
+                  <section className="workflow-panel duplicate-results">
+                    <div className="panel-heading">
+                      <div className="panel-heading-copy">
+                        <h2>{duplicateResults.length} gruppi di duplicati</h2>
+                        <p>Ogni gruppo contiene versioni con Spotify ID distinti. Uno stesso gruppo può corrispondere a entrambe le regole.</p>
+                      </div>
+                    </div>
+                    {duplicateResults.map((group, index) => (
+                      <article className="duplicate-group" key={group.type + group.key}>
+                        <div className="duplicate-group-heading">
+                          <strong>{String(index + 1).padStart(2, "0")} · {group.type === "isrc" ? "ISRC uguale" : "Titolo e artista uguali"}</strong>
+                          <span>{group.tracks.length} versioni</span>
+                        </div>
+                        {group.type === "isrc" && <code className="duplicate-isrc">{group.key}</code>}
+                        {group.tracks.map((track) => (
+                          <div className="duplicate-track" key={track.id}>
+                            <Cover images={track.album?.images} label={track.name} small />
+                            <div className="duplicate-track-copy">
+                              <strong>{track.name}</strong>
+                              <span>{(track.artists || []).map((artist) => artist.name).join(", ")} · {track.album?.name || "Album sconosciuto"}</span>
+                              <code>Spotify ID: {track.id}</code>
+                            </div>
+                            {track.external_urls?.spotify && (
+                              <a className="duplicate-open-link" href={track.external_urls.spotify} target="_blank" rel="noreferrer" aria-label={"Apri " + track.name + " su Spotify"}>
+                                <ExternalLink size={15} />
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </article>
+                    ))}
+                  </section>
+                )}
               </>
             ) : (
               <PlaylistOptimizer
