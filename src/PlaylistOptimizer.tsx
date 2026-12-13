@@ -276,6 +276,8 @@ export default function PlaylistOptimizer({
 
   const filteredFindings = useMemo(() => {
     return analysisFindings.filter((finding) => {
+      // Show a row only when the optimizer has an actual recommendation.
+      if (!finding.recommendation) return false;
       if (filter === "single") return finding.category === "single-in-album";
       if (filter === "editions") return finding.category === "same-recording";
       if (filter === "variants") return finding.category === "possible-version";
