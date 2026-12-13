@@ -1346,3 +1346,38 @@ input, select, textarea { color-scheme: dark; }
   .account-chip { gap: 7px; margin-left: 6px; padding: 0; }
   .logout-button { min-width: 92px; padding: 0 11px; }
 }
+
+
+/* Refined spacing for the right side of the navbar. */
+.topbar-right {
+  gap: 22px;
+}
+.topbar-meta {
+  gap: 12px;
+}
+.account-chip {
+  gap: 11px;
+  margin-left: 0;
+  padding: 3px 0 3px 16px;
+  border-left: 1px solid #244443;
+}
+.account-chip > span:not(.avatar-fallback) {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.logout-button {
+  margin-left: 5px;
+}
+@media (max-width: 760px) {
+  .topbar { gap: 16px; }
+  .topbar-right { gap: 14px; }
+  .account-chip { gap: 8px; padding-left: 11px; }
+}
+@media (max-width: 520px) {
+  .topbar-right { gap: 10px; }
+  .account-chip { gap: 7px; padding-left: 8px; }
+  .account-chip > span:not(.avatar-fallback) { max-width: 92px; }
+  .logout-button { margin-left: 0; }
+}
