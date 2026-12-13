@@ -528,7 +528,7 @@ test("recovery reconciles a POST that Spotify accepted but whose response was lo
 });
 
 
-test("album-track recommendations only use complete album editions, never compilations", async () => {
+test("album-track recommendations prioritize compilations over single, EP, and album editions", async () => {
   const source = track("source-album", "Song");
   source.album = { ...source.album, album_type: "album" };
   source.external_ids = { isrc: "USABC2600001" };
@@ -570,15 +570,12 @@ test("album-track recommendations only use complete album editions, never compil
   );
   const finding = findings[0];
 
-  assert.equal(finding.recommendation?.track.id, "deluxe-edition");
+  assert.equal(finding.recommendation?.track.id, "compilation-version");
+  assert.equal(finding.alternatives[0]?.track.id, "compilation-version");
   assert.ok(finding.alternatives.some((item) => item.track.id === "deluxe-edition"));
-  assert.ok(
-    finding.alternatives.every((item) => item.track.album?.album_type !== "compilation"),
-    "compilations must not be offered as alternatives"
-  );
 });
 
-test("album-track analysis leaves the source unchanged when only a compilation is found", async () => {
+test("album-track analysis recommends a compilation when it is the only matching edition", async () => {
   const source = track("source-album-only-compilation", "Song");
   source.album = { ...source.album, album_type: "album" };
   source.external_ids = { isrc: "USABC2600002" };
@@ -611,9 +608,9 @@ test("album-track analysis leaves the source unchanged when only a compilation i
   );
   const finding = findings[0];
 
-  assert.equal(finding.recommendation, null);
-  assert.equal(finding.category, "unresolved");
-  assert.equal(finding.alternatives.length, 0);
+  assert.equal(finding.recommendation?.track.id, "compilation-only");
+  assert.equal(finding.category, "same-recording");
+  assert.equal(finding.alternatives.length, 1);
 });
 
 
