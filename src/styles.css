@@ -1440,3 +1440,163 @@ input, select, textarea { color-scheme: dark; }
     gap: 4px;
   }
 }
+
+
+/* Global accent policy: teal for interaction/brand, green only for success. */
+:root {
+  --green: #22b879;
+  --green-dark: #16875a;
+  --green-soft: #123b30;
+  --accent: #007a7a;
+  --accent-hover: #00918c;
+  --accent-bright: #42c6bd;
+  --accent-soft: #123b3b;
+}
+body {
+  background-image:
+    radial-gradient(ellipse at 12% 0%, rgba(0, 122, 122, .07), transparent 34rem);
+}
+button:focus-visible, a:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible,
+:focus-visible {
+  outline-color: rgba(66, 198, 189, .58);
+}
+button:active:not(:disabled),
+a:active,
+.feature-navigation-item:active,
+.playlist-card:active,
+.artist-card:active {
+  border-color: #42c6bd;
+}
+.brand-mark {
+  box-shadow: 0 5px 14px rgba(0, 122, 122, .24);
+}
+.api-reference {
+  box-shadow: inset 0 0 0 1px rgba(0, 122, 122, .08);
+}
+.api-reference:hover {
+  background: #123b3b;
+  color: #e5fffb;
+  box-shadow: 0 0 0 3px rgba(0, 122, 122, .16);
+}
+.welcome:after {
+  background: radial-gradient(circle, rgba(0, 122, 122, .2), rgba(0, 122, 122, 0) 68%);
+}
+.login-button,
+.primary-button,
+.spotify-button {
+  box-shadow: 0 6px 16px rgba(0, 122, 122, .18);
+}
+.login-button:hover,
+.primary-button:hover:not(:disabled),
+.spotify-button:hover:not(:disabled) {
+  box-shadow: 0 9px 22px rgba(0, 122, 122, .24);
+}
+.feature-navigation-item.active {
+  box-shadow: inset 0 0 0 1px rgba(0, 122, 122, .16);
+}
+.step.active { color: #42c6bd; background: #123b3b; }
+.step.active .step-count-pill {
+  border-color: #007a7a;
+  background: #0d2928;
+  color: #42c6bd;
+}
+.playlist-card:hover, .artist-card:hover {
+  border-color: #238f8a;
+  background: #174040;
+}
+.playlist-card.selected, .artist-card.selected {
+  border-color: #007a7a;
+  background: #124242;
+  box-shadow: inset 0 0 0 1px rgba(0, 122, 122, .16);
+}
+.primary-button {
+  background: #007a7a;
+  border-color: #007a7a;
+  color: #f0fffd;
+}
+.primary-button:hover:not(:disabled) {
+  background: #00918c;
+  border-color: #00918c;
+}
+.secondary-button:hover:not(:disabled) {
+  border-color: #238f8a;
+  background: #153636;
+  color: #42c6bd;
+}
+.playlist-export-button:active:not(:disabled),
+.configuration-actions button:active:not(:disabled),
+.configuration-import:active,
+.secondary-button:active:not(:disabled) {
+  border-color: #42c6bd;
+  background: #123b3b;
+  color: #42c6bd;
+}
+.search-field:focus-within,
+.target-select-wrap select:focus {
+  border-color: #42c6bd;
+  box-shadow: 0 0 0 3px rgba(0, 122, 122, .18);
+}
+.configuration-import:focus-within {
+  outline-color: rgba(66, 198, 189, .48);
+}
+.assignment-row:hover { border-color: #238f8a; }
+.assignment-index {
+  background: #123b3b;
+  color: #42c6bd;
+}
+input, select, textarea, progress {
+  accent-color: #007a7a;
+}
+.optimizer-playlist-option.selected {
+  box-shadow: inset 0 0 0 1px rgba(0, 122, 122, .18);
+}
+.optimizer-global-propagation {
+  border-color: #176b68;
+  background: #0d2928;
+}
+.optimizer-global-propagation strong { color: #e5fffb; }
+.optimizer-global-propagation input { accent-color: #007a7a; }
+.optimizer-match-row input { accent-color: #007a7a; }
+
+/* Semantic success remains green; warning amber; errors red. */
+.status-dot {
+  background: #22b879;
+  box-shadow: 0 0 0 4px rgba(34, 184, 121, .16);
+}
+.notice {
+  color: #8ce2b5;
+  border-color: #26734f;
+  background: #102d25;
+}
+.step.done, .step.done .step-count-pill,
+.optimizer-confidence-high, .optimizer-report-row.success strong,
+.bulk-added {
+  color: #8ce2b5;
+}
+.step.done .step-count-pill,
+.optimizer-confidence-high {
+  border-color: #26734f;
+  background: #102d25;
+}
+.assignment-warning, .optimizer-warning, .optimizer-checkpoint-warning,
+.optimizer-truncation-warning, .optimizer-report-caveat,
+.optimizer-confidence-medium {
+  color: #f0cf78;
+}
+.optimizer-confidence-medium {
+  border-color: #80652f;
+  background: #302817;
+}
+.error-banner, .assignment-row-invalid, .optimizer-scan-errors,
+.optimizer-confidence-low, .optimizer-report-row.failure strong {
+  border-color: #85483f;
+}
+.error-banner {
+  color: #ff9a91;
+  border-color: #85483f;
+  background: #321d1d;
+}
+.assignment-row-invalid { background: #321d1d; }
+.optimizer-confidence-low { color: #ff9a91; background: #321d1d; }
+.optimizer-report-row.failure strong, .optimizer-scan-errors p { color: #ff9a91; }
