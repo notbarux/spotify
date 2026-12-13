@@ -615,6 +615,83 @@ test("album-track analysis leaves the source unchanged when only a compilation i
 });
 
 
+test("recommendation sources follow Compilation -> Single -> EP -> Album", async () => {
+  const cases: Array<{
+    sourceType: "compilation" | "single" | "ep" | "album";
+    candidateType: "compilation" | "single" | "ep" | "album";
+    candidateDate?: string;
+    expected: boolean;
+  }> = [
+    { sourceType: "compilation", candidateType: "compilation", candidateDate: "2021-01-01", expected: true },
+    { sourceType: "compilation", candidateType: "single", expected: true },
+    { sourceType: "compilation", candidateType: "ep", expected: true },
+    { sourceType: "compilation", candidateType: "album", expected: true },
+    { sourceType: "single", candidateType: "compilation", candidateDate: "2022-01-01", expected: false },
+    { sourceType: "single", candidateType: "single", candidateDate: "2021-01-01", expected: true },
+    { sourceType: "single", candidateType: "single", candidateDate: "2020-01-01", expected: false },
+    { sourceType: "single", candidateType: "ep", expected: true },
+    { sourceType: "single", candidateType: "album", expected: true },
+    { sourceType: "ep", candidateType: "single", candidateDate: "2022-01-01", expected: false },
+    { sourceType: "ep", candidateType: "ep", candidateDate: "2021-01-01", expected: true },
+    { sourceType: "ep", candidateType: "ep", candidateDate: "2020-01-01", expected: false },
+    { sourceType: "ep", candidateType: "album", expected: true },
+    { sourceType: "album", candidateType: "compilation", candidateDate: "2022-01-01", expected: false },
+    { sourceType: "album", candidateType: "single", candidateDate: "2022-01-01", expected: false },
+    { sourceType: "album", candidateType: "ep", candidateDate: "2022-01-01", expected: false },
+    { sourceType: "album", candidateType: "album", candidateDate: "2021-01-01", expected: true },
+    { sourceType: "album", candidateType: "album", candidateDate: "2020-01-01", expected: false },
+  ];
+
+  for (const [index, scenario] of cases.entries()) {
+    const source = track("policy-source-" + index, "Song");
+    source.album = {
+      ...source.album,
+      album_type: scenario.sourceType,
+      release_date: "2020-01-01",
+    };
+    source.external_ids = { isrc: "USABC2600100" };
+
+    const candidate = track("policy-candidate-" + index, "Song");
+    candidate.album = {
+      ...candidate.album,
+      album_type: scenario.candidateType,
+      release_date: scenario.candidateDate,
+    };
+    candidate.external_ids = { isrc: "USABC2600100" };
+
+    const api = {
+      getRequestMetrics: () => ({
+        totalRequests: 1,
+        searchRequests: 1,
+        rateLimitResponses: 0,
+        quotaExceededResponses: 0,
+        retries: 0,
+      }),
+      searchTracks: async () => ({
+        tracks: [candidate],
+        pages: 1,
+        truncated: false,
+        bestMatchIncluded: false,
+      }),
+    } as unknown as SpotifyApi;
+
+    const findings = await analyzePlaylistTracks(
+      api,
+      [{ item: source }],
+      undefined,
+      { batchSize: 25, maxSearchPages: 1 }
+    );
+
+    assert.equal(
+      findings[0].recommendation?.track.id === candidate.id,
+      scenario.expected,
+      `${scenario.sourceType} -> ${scenario.candidateType} (${scenario.candidateDate || "date not required"})`
+    );
+    assert.equal(findings[0].alternatives.length > 0, scenario.expected);
+  }
+});
+
+
 test("Spotify dates use DD-MM-YYYY and show unknown precision without inventing dates", () => {
   assert.equal(formatDate("2024-05-03"), "03-05-2024");
   assert.equal(formatDate("2024-05"), "??-05-2024");
