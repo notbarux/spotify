@@ -1079,16 +1079,18 @@ export default function App() {
               </button>
             </nav>
 
+            <section className="feature-description" aria-live="polite">
+              <p>
+                {activeFeature === "artists"
+                  ? "Organizza i brani per artista: seleziona le playlist sorgente, scegli gli artisti e crea raccolte dedicate."
+                  : activeFeature === "export"
+                    ? "Esporta le tue playlist in CSV con i principali metadati dei brani, pronti da consultare o elaborare."
+                    : "Analizza le playlist, individua versioni alternative dei brani e prepara sostituzioni controllate."}
+              </p>
+            </section>
+
             {activeFeature === "artists" ? (
               <>
-            <section className="page-heading">
-              <div>
-                <div className="eyebrow"><span className="eyebrow-line" /> LA TUA LIBRERIA</div>
-                <h1>Artists <span>Playlists</span></h1>
-                <p>Seleziona le playlist, scegli gli artisti e crea la tua raccolta.</p>
-              </div>
-</section>
-
             <nav className="steps" aria-label="Passaggi">
               {[["01", "Sorgenti"], ["02", "Artisti"], ["03", "Riepilogo"]].map(
                 ([number, label], index) => (
@@ -1462,14 +1464,6 @@ export default function App() {
               </>
             ) : activeFeature === "export" ? (
               <>
-                <section className="page-heading">
-                  <div>
-                    <div className="eyebrow"><span className="eyebrow-line" /> LA TUA LIBRERIA</div>
-                    <h1>Playlist <span>Export</span></h1>
-                    <p>Seleziona una playlist ed esporta tutti i suoi brani in formato CSV.</p>
-                  </div>
-                </section>
-
                 {notice && (
                   <div className="notice toast-notice" role="status" aria-live="polite">
                     <CheckCircle2 size={18} />
