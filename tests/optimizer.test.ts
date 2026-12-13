@@ -528,9 +528,9 @@ test("recovery reconciles a POST that Spotify accepted but whose response was lo
 });
 
 
-test("album-track recommendations prioritize compilations over single, EP, and album editions", async () => {
+test("album tracks only recommend a newer album edition, never a compilation", async () => {
   const source = track("source-album", "Song");
-  source.album = { ...source.album, album_type: "album" };
+  source.album = { ...source.album, album_type: "album", release_date: "2020-01-01" };
   source.external_ids = { isrc: "USABC2600001" };
 
   const compilation = track("compilation-version", "Song");
@@ -543,6 +543,7 @@ test("album-track recommendations prioritize compilations over single, EP, and a
     id: "album-deluxe",
     name: "Original Album (Deluxe Edition)",
     album_type: "album",
+    release_date: "2022-01-01",
   };
   deluxeEdition.external_ids = { isrc: "USABC2600001" };
 
@@ -570,12 +571,12 @@ test("album-track recommendations prioritize compilations over single, EP, and a
   );
   const finding = findings[0];
 
-  assert.equal(finding.recommendation?.track.id, "compilation-version");
-  assert.equal(finding.alternatives[0]?.track.id, "compilation-version");
+  assert.equal(finding.recommendation?.track.id, "deluxe-edition");
   assert.ok(finding.alternatives.some((item) => item.track.id === "deluxe-edition"));
+  assert.ok(finding.alternatives.every((item) => item.track.album?.album_type === "album"));
 });
 
-test("album-track analysis recommends a compilation when it is the only matching edition", async () => {
+test("album-track analysis leaves the source unchanged when only a compilation is found", async () => {
   const source = track("source-album-only-compilation", "Song");
   source.album = { ...source.album, album_type: "album" };
   source.external_ids = { isrc: "USABC2600002" };
@@ -608,9 +609,9 @@ test("album-track analysis recommends a compilation when it is the only matching
   );
   const finding = findings[0];
 
-  assert.equal(finding.recommendation?.track.id, "compilation-only");
-  assert.equal(finding.category, "same-recording");
-  assert.equal(finding.alternatives.length, 1);
+  assert.equal(finding.recommendation, null);
+  assert.equal(finding.category, "unresolved");
+  assert.equal(finding.alternatives.length, 0);
 });
 
 
