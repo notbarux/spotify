@@ -1700,3 +1700,55 @@ input, select, textarea, progress {
   border-left: 0;
   padding-left: 0;
 }
+
+
+/* Navbar feature navigation: plain text links, with underline only on hover. */
+.feature-navigation-navbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  width: auto;
+  gap: clamp(14px, 2.2vw, 30px);
+  margin: 0 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.feature-navigation-navbar button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #aebbb3;
+  font: 700 11px "Manrope", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  text-underline-offset: 5px;
+  transition: color .16s, text-decoration-color .16s;
+}
+.feature-navigation-navbar button:hover {
+  border: 0;
+  background: transparent;
+  color: #edf4ee;
+  text-decoration: underline;
+}
+.feature-navigation-navbar button.active {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #42c6bd;
+}
+.feature-navigation-navbar button:focus-visible {
+  outline: 2px solid rgba(66, 198, 189, .58);
+  outline-offset: 4px;
+}
+@media (max-width: 1050px) {
+  .feature-navigation-navbar { display: none; }
+}
