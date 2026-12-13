@@ -1043,7 +1043,6 @@ export default function App() {
                 aria-pressed={activeFeature === "artists"}
                 onClick={() => setActiveFeature("artists")}
               >
-                <span className="feature-navigation-number">01</span>
                 <span className="feature-navigation-copy">
                   <strong>Artists Playlists</strong>
                   <small>Organizza i brani per artista</small>
@@ -1055,7 +1054,6 @@ export default function App() {
                 aria-pressed={activeFeature === "export"}
                 onClick={() => setActiveFeature("export")}
               >
-                <span className="feature-navigation-number">02</span>
                 <span className="feature-navigation-copy">
                   <strong>Playlist Export</strong>
                   <small>Esporta le playlist in CSV</small>
@@ -1067,7 +1065,6 @@ export default function App() {
                 aria-pressed={activeFeature === "optimizer"}
                 onClick={() => setActiveFeature("optimizer")}
               >
-                <span className="feature-navigation-number">03</span>
                 <span className="feature-navigation-copy">
                   <strong>Playlist Optimizer</strong>
                   <small>Analizza e sostituisci versioni</small>
